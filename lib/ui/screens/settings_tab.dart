@@ -1,6 +1,8 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/app_strings.dart';
+import '../../core/services/update_checker_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../state/router_controller.dart';
 import '../widgets/brand_widgets.dart';
@@ -29,6 +31,121 @@ class SettingsTab extends StatelessWidget {
                     'Failed to update setting.',
                   )),
         ),
+      ),
+    );
+  }
+
+  Future<void> _checkForUpdates(BuildContext context) async {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 2),
+        content: Text(
+          AthirStrings.tr(
+            'جارٍ التحقق من وجود تحديثات…',
+            'Checking for updates…',
+          ),
+        ),
+      ),
+    );
+
+    final info = await UpdateCheckerService().checkLatest();
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+
+    if (info == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AthirStrings.tr(
+              'تعذر الاتصال بـ GitHub حالياً. تأكد من الإنترنت.',
+              'Could not reach GitHub right now. Check your internet connection.',
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+
+    if (!info.hasUpdate) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AthirStrings.tr(
+              'أنت تستخدم أحدث إصدار (v${info.currentVersion}).',
+              'You are on the latest version (v${info.currentVersion}).',
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          AthirStrings.tr(
+            'يتوفر تحديث جديد v${info.latestVersion}',
+            'Update available: v${info.latestVersion}',
+          ),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              AthirStrings.tr(
+                'الإصدار الحالي: v${info.currentVersion}',
+                'Current version: v${info.currentVersion}',
+              ),
+              style: TextStyle(fontSize: 12, color: AthirColors.textMuted),
+            ),
+            if (info.releaseNotes.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(
+                info.releaseNotes,
+                maxLines: 6,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 13, color: AthirColors.textPrimary),
+              ),
+            ],
+            const SizedBox(height: 12),
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: Text(
+                info.downloadUrl,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: AthirTheme.mono(size: 11, color: AthirColors.accent),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(AthirStrings.tr('لاحقاً', 'Later')),
+          ),
+          FilledButton(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: info.downloadUrl));
+              if (!ctx.mounted) return;
+              Navigator.of(ctx).pop();
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(
+                    AthirStrings.tr(
+                      'تم نسخ رابط التحميل. افتحه في المتصفح للتحديث.',
+                      'Download link copied. Open it in your browser to update.',
+                    ),
+                  ),
+                ),
+              );
+            },
+            style: FilledButton.styleFrom(minimumSize: const Size(120, 40)),
+            child: Text(AthirStrings.tr('نسخ الرابط', 'Copy link')),
+          ),
+        ],
       ),
     );
   }
@@ -418,6 +535,52 @@ class SettingsTab extends StatelessWidget {
                                     ),
                                   ),
                                 ],
+                              ),
+                            ),
+                            const Divider(height: 1),
+                            InkWell(
+                              onTap: () => _checkForUpdates(context),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 14,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Icons.system_update_rounded,
+                                      size: 19,
+                                      color: AthirColors.textMuted,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        AthirStrings.tr(
+                                          'التحقق من وجود تحديثات',
+                                          'Check for updates',
+                                        ),
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w500,
+                                          color: AthirColors.textPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                    Text(
+                                      'v${UpdateCheckerService.currentVersion}',
+                                      style: AthirTheme.mono(
+                                        size: 12,
+                                        color: AthirColors.textMuted,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Icon(
+                                      Icons.chevron_right_rounded,
+                                      size: 18,
+                                      color: AthirColors.textMuted,
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ],

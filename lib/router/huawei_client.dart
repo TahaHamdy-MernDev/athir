@@ -78,7 +78,7 @@ class HuaweiHg8145v5Client {
     String? cookieHeader,
     String? contentType,
     String? refererPath,
-    int retriesLeft = 2,
+    int retriesLeft = 3,
     bool forceCloseConnection = false,
   }) async {
     final uri = Uri.parse('${creds.baseUrl}$path');
@@ -132,7 +132,7 @@ class HuaweiHg8145v5Client {
         if (builder.isEmpty) {
           if (retriesLeft > 0) {
             _resetSharedClient();
-            await Future<void>.delayed(const Duration(milliseconds: 250));
+            await Future<void>.delayed(const Duration(milliseconds: 350));
             return await _sendRequest(
               creds: creds,
               method: method,
@@ -242,6 +242,7 @@ class HuaweiHg8145v5Client {
       method: 'GET',
       path: pagePath,
       cookieHeader: _cookieHeader,
+      forceCloseConnection: true,
     );
     final pageToken = extractOntToken(res.body);
     if (pageToken != null && pageToken.isNotEmpty) {
@@ -705,28 +706,40 @@ class HuaweiHg8145v5Client {
       const pagePath = '/html/ssmp/reset/reset.asp';
       _pageTokens.remove(pagePath);
       final token = await _getCsrfToken(creds, pagePath);
-      final res = await _sendRequest(
-        creds: creds,
-        method: 'POST',
-        path: '/html/ssmp/reset/set.cgi?x=InternetGatewayDevice.X_HW_DEBUG.SMP.DM.ResetBoard&RequestFile=html/ssmp/reset/reset.asp',
-        body: _encodeHuaweiForm(const {}, token),
-        contentType: 'application/x-www-form-urlencoded',
-        cookieHeader: _cookieHeader,
-        refererPath: pagePath,
-        retriesLeft: 0,
-        forceCloseConnection: true,
-      );
-      if (res.statusCode >= 400) {
-        throw RouterException(
-          RouterErrorCode.applyFailed,
-          'Failed to reboot router (HTTP ${res.statusCode}).',
-          statusCode: res.statusCode,
-        );
+      try {
+        final res = await _sendRequest(
+          creds: creds,
+          method: 'POST',
+          path: '/html/ssmp/reset/set.cgi?x=InternetGatewayDevice.X_HW_DEBUG.SMP.DM.ResetBoard&RequestFile=html/ssmp/reset/reset.asp',
+          body: _encodeHuaweiForm(const {}, token),
+          contentType: 'application/x-www-form-urlencoded',
+          cookieHeader: _cookieHeader,
+          refererPath: pagePath,
+          retriesLeft: 0,
+          forceCloseConnection: true,
+        ).timeout(const Duration(seconds: 4));
+        if (res.statusCode >= 400) {
+          throw RouterException(
+            RouterErrorCode.applyFailed,
+            'Failed to reboot router (HTTP ${res.statusCode}).',
+            statusCode: res.statusCode,
+          );
+        }
+      } on RouterException catch (e) {
+        // Router immediately drops socket / stops responding on ResetBoard.
+        if (e.code != RouterErrorCode.unreachable) rethrow;
+      } on TimeoutException {
+        // Expected: router started rebooting before sending HTTP response.
+      } on SocketException {
+        // Expected: router closed socket as it began rebooting.
+      } on HttpException {
+        // Expected: router dropped connection mid-response.
+      } finally {
+        _cookieHeader = null;
+        _lastActiveAt = null;
+        _pageTokens.clear();
+        _resetSharedClient();
       }
-      _cookieHeader = null;
-      _lastActiveAt = null;
-      _pageTokens.clear();
-      _resetSharedClient();
     });
   }
 
@@ -771,31 +784,51 @@ class HuaweiHg8145v5Client {
       final normalizedMac = mac.toUpperCase();
 
       if (block) {
-        // 1. Ensure WLAN MAC Filter is enabled in Blacklist mode (Policy=0).
-        _pageTokens.remove(pagePath);
-        final modeToken = await _getCsrfToken(creds, pagePath);
-        await _sendRequest(
+        // 1. Inspect current mode so we only call set.cgi when Blacklist isn't active yet.
+        var pageRes = await _sendRequest(
           creds: creds,
-          method: 'POST',
-          path: '/html/bbsp/wlanmacfilter/set.cgi?x=InternetGatewayDevice.X_HW_Security&RequestFile=html/bbsp/wlanmacfilter/wlanmacfilter.asp',
-          body: _encodeHuaweiForm(
-            {
-              'x.WlanMacFilterRight': '1',
-              'x.WlanMacFilterPolicy': '0',
-            },
-            modeToken,
-          ),
-          contentType: 'application/x-www-form-urlencoded',
+          method: 'GET',
+          path: pagePath,
           cookieHeader: _cookieHeader,
-          refererPath: pagePath,
           forceCloseConnection: true,
         );
+        final enableVal = extractJsVar(pageRes.body, 'enableFilter');
+        final modeVal = extractJsVar(pageRes.body, 'Mode');
+        if (enableVal != '1' || modeVal != '0') {
+          final modeToken =
+              extractOntToken(pageRes.body) ?? await _fetchRandToken(creds);
+          await _sendRequest(
+            creds: creds,
+            method: 'POST',
+            path: '/html/bbsp/wlanmacfilter/set.cgi?x=InternetGatewayDevice.X_HW_Security&RequestFile=html/bbsp/wlanmacfilter/wlanmacfilter.asp',
+            body: _encodeHuaweiForm(
+              {
+                'x.WlanMacFilterRight': '1',
+                'x.WlanMacFilterPolicy': '0',
+              },
+              modeToken,
+            ),
+            contentType: 'application/x-www-form-urlencoded',
+            cookieHeader: _cookieHeader,
+            refererPath: pagePath,
+            forceCloseConnection: true,
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 300));
+          pageRes = await _sendRequest(
+            creds: creds,
+            method: 'GET',
+            path: pagePath,
+            cookieHeader: _cookieHeader,
+            forceCloseConnection: true,
+          );
+        }
 
-        // 2. Add MAC entry to both 2.4GHz (SSID1) and 5GHz (SSID5).
+        // 2. Add MAC entry to both 2.4GHz (SSID1) and 5GHz (SSID5) with fresh token per POST.
+        String? nextToken = extractOntToken(pageRes.body);
         for (final ssidName in const ['SSID1', 'SSID5']) {
-          _pageTokens.remove(pagePath);
-          final token = await _getCsrfToken(creds, pagePath);
-          final res = await _sendRequest(
+          var token = nextToken ?? await _getCsrfToken(creds, pagePath);
+          nextToken = null;
+          var res = await _sendRequest(
             creds: creds,
             method: 'POST',
             path: '/html/bbsp/wlanmacfilter/add.cgi?x=InternetGatewayDevice.X_HW_Security.WLANMacFilter&RequestFile=html/bbsp/wlanmacfilter/wlanmacfilter.asp',
@@ -803,6 +836,7 @@ class HuaweiHg8145v5Client {
               {
                 'x.SourceMACAddress': normalizedMac,
                 'x.SSIDName': ssidName,
+                'x.DeviceName': '',
                 'x.Enable': '1',
               },
               token,
@@ -812,12 +846,38 @@ class HuaweiHg8145v5Client {
             refererPath: pagePath,
             forceCloseConnection: true,
           );
+          // Retry once on HTTP 403 with a freshly fetched CSRF token.
+          if (res.statusCode == 403) {
+            await Future<void>.delayed(const Duration(milliseconds: 250));
+            token = await _getCsrfToken(creds, pagePath);
+            res = await _sendRequest(
+              creds: creds,
+              method: 'POST',
+              path: '/html/bbsp/wlanmacfilter/add.cgi?x=InternetGatewayDevice.X_HW_Security.WLANMacFilter&RequestFile=html/bbsp/wlanmacfilter/wlanmacfilter.asp',
+              body: _encodeHuaweiForm(
+                {
+                  'x.SourceMACAddress': normalizedMac,
+                  'x.SSIDName': ssidName,
+                  'x.DeviceName': '',
+                  'x.Enable': '1',
+                },
+                token,
+              ),
+              contentType: 'application/x-www-form-urlencoded',
+              cookieHeader: _cookieHeader,
+              refererPath: pagePath,
+              forceCloseConnection: true,
+            );
+          }
           if (res.statusCode >= 400 && ssidName == 'SSID1') {
             throw RouterException(
               RouterErrorCode.applyFailed,
               'Failed to block MAC $normalizedMac (HTTP ${res.statusCode}).',
               statusCode: res.statusCode,
             );
+          }
+          if (ssidName == 'SSID1') {
+            await Future<void>.delayed(const Duration(milliseconds: 250));
           }
         }
       } else {

@@ -183,19 +183,22 @@ class SettingsTab extends StatelessWidget {
     if (confirmed != true || !context.mounted) return;
     final ok = await controller.rebootRouter();
     if (!context.mounted) return;
-    if (!ok) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            controller.errorMessage ??
-                AthirStrings.tr(
-                  'تعذر إعادة تشغيل الراوتر.',
-                  'Failed to reboot router.',
-                ),
-          ),
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? AthirStrings.tr(
+                  'تم إرسال أمر إعادة التشغيل — انتظر دقيقة حتى يعود الراوتر للعمل.',
+                  'Reboot command sent — wait about a minute for the router to restart.',
+                )
+              : (controller.errorMessage ??
+                  AthirStrings.tr(
+                    'تعذر إعادة تشغيل الراوتر.',
+                    'Failed to reboot router.',
+                  )),
         ),
-      );
-    }
+      ),
+    );
   }
 
   @override

@@ -175,9 +175,7 @@ class HuaweiHg8145v5Client {
     }
   }
 
-  Future<RouterCredentials> _ensureFreshSession() {
-    return _runExclusive(_ensureFreshSessionUnlocked);
-  }
+
 
   Future<({int statusCode, String body, List<String> rawSetCookies})> _sendRequest({
     required RouterCredentials creds,
@@ -387,28 +385,7 @@ class HuaweiHg8145v5Client {
     return token;
   }
 
-  /// Obtains the page-scoped `hwonttoken` CSRF token required by Huawei `set.cgi`.
-  Future<String> _getCsrfToken(RouterCredentials creds, String pagePath) async {
-    // Always consume cached token once (Huawei invalidates token after a POST).
-    final cached = _pageTokens.remove(pagePath);
-    if (cached != null && cached.isNotEmpty) {
-      return cached;
-    }
 
-    final res = await _sendRequest(
-      creds: creds,
-      method: 'GET',
-      path: pagePath,
-      cookieHeader: _cookieHeader,
-      forceCloseConnection: true,
-    );
-    final pageToken = extractOntToken(res.body);
-    if (pageToken != null && pageToken.isNotEmpty) {
-      return pageToken;
-    }
-
-    return _fetchRandToken(creds);
-  }
 
   /// Internal login that assumes the caller already holds `_runExclusive`.
   Future<void> _loginUnlocked(
@@ -1198,12 +1175,11 @@ class HuaweiHg8145v5Client {
   }
 
   Future<void> rebootRouter() async {
-    final creds = await _ensureFreshSession();
-
     await _runExclusive(() async {
+      final creds = await _ensureFreshSessionUnlocked();
       const pagePath = '/html/ssmp/reset/reset.asp';
       _pageTokens.remove(pagePath);
-      final token = await _getCsrfToken(creds, pagePath);
+      final token = await _fetchFastCsrfToken(creds, skipCache: true);
       try {
         final res = await _sendRequest(
           creds: creds,
@@ -1272,20 +1248,39 @@ class HuaweiHg8145v5Client {
   }
 
   Future<void> setMacFilterEntry(String mac, {required bool block}) async {
-    final creds = await _ensureFreshSession();
-
     await _runExclusive(() async {
+      final creds = await _ensureFreshSessionUnlocked();
       const pagePath = '/html/bbsp/wlanmacfilter/wlanmacfilter.asp';
       final normalizedMac = mac.toUpperCase();
 
-      Future<({int statusCode, String body, List<String> rawSetCookies})> fetchPage() {
-        return _sendRequest(
+      Future<({int statusCode, String body, List<String> rawSetCookies})> fetchPage({
+        bool allowRelogin = true,
+      }) async {
+        // Reuse keep-alive socket instead of forceCloseConnection to avoid
+        // TCP RST / Broken pipe drops on phones like Realme/ColorOS.
+        final res = await _sendRequest(
           creds: creds,
           method: 'GET',
           path: pagePath,
           cookieHeader: _cookieHeader,
-          forceCloseConnection: true,
+          retriesLeft: 2,
         );
+        if (allowRelogin && _isSessionExpiredResponse(res.statusCode, res.body)) {
+          await _logoutBestEffortUnlocked(creds);
+          await _loginUnlocked(creds);
+          return fetchPage(allowRelogin: false);
+        }
+        if (_isSessionExpiredResponse(res.statusCode, res.body)) {
+          _cookieHeader = null;
+          throw RouterException(
+            RouterErrorCode.sessionExpired,
+            'Router session expired. Please reconnect.',
+            statusCode: 401,
+            endpoint: pagePath,
+            action: block ? 'blockMac' : 'unblockMac',
+          );
+        }
+        return res;
       }
 
       if (block) {
@@ -1294,11 +1289,11 @@ class HuaweiHg8145v5Client {
         final enableVal = extractJsVar(pageRes.body, 'enableFilter');
         final modeVal = extractJsVar(pageRes.body, 'Mode');
         if (enableVal != '1' || modeVal != '0') {
-          final modeToken =
-              extractOntToken(pageRes.body) ?? await _fetchRandToken(creds);
+          var modeToken =
+              extractOntToken(pageRes.body) ?? await _fetchFastCsrfToken(creds, skipCache: true);
           const modePath =
               '/html/bbsp/wlanmacfilter/set.cgi?x=InternetGatewayDevice.X_HW_Security&RequestFile=html/bbsp/wlanmacfilter/wlanmacfilter.asp';
-          final modeRes = await _sendOneShotWrite(
+          var modeRes = await _sendOneShotWrite(
             creds: creds,
             path: modePath,
             body: _encodeHuaweiForm(
@@ -1310,6 +1305,24 @@ class HuaweiHg8145v5Client {
             ),
             refererPath: pagePath,
           );
+          if (modeRes != null &&
+              _isSessionExpiredResponse(modeRes.statusCode, modeRes.body)) {
+            await _logoutBestEffortUnlocked(creds);
+            await _loginUnlocked(creds);
+            modeToken = await _fetchFastCsrfToken(creds, skipCache: true);
+            modeRes = await _sendOneShotWrite(
+              creds: creds,
+              path: modePath,
+              body: _encodeHuaweiForm(
+                {
+                  'x.WlanMacFilterRight': '1',
+                  'x.WlanMacFilterPolicy': '0',
+                },
+                modeToken,
+              ),
+              refererPath: pagePath,
+            );
+          }
           if (modeRes != null) {
             _ensureSetSucceeded(
               modeRes,
@@ -1330,7 +1343,8 @@ class HuaweiHg8145v5Client {
             mac: normalizedMac,
             ssidIndex: ssidIndex,
           );
-          var token = nextToken ?? extractOntToken((await fetchPage()).body) ?? await _fetchRandToken(creds);
+          var token = nextToken ??
+              await _fetchFastCsrfToken(creds, skipCache: true);
           nextToken = null;
 
           var res = await _sendOneShotWrite(
@@ -1340,11 +1354,21 @@ class HuaweiHg8145v5Client {
             refererPath: addReq.refererPath,
           );
 
-          // On 403, re-GET the page directly (never use cached token) and retry once.
-          if (res != null && res.statusCode == 403) {
+          // If session expired, auto re-login once and retry the rejected POST once.
+          if (res != null && _isSessionExpiredResponse(res.statusCode, res.body)) {
+            await _logoutBestEffortUnlocked(creds);
+            await _loginUnlocked(creds);
+            token = await _fetchFastCsrfToken(creds, skipCache: true);
+            res = await _sendOneShotWrite(
+              creds: creds,
+              path: addReq.path,
+              body: addReq.encodeBody(token),
+              refererPath: addReq.refererPath,
+            );
+          } else if (res != null && res.statusCode == 403) {
+            // On 403, fetch a fresh token (never use cached token) and retry once.
             await Future<void>.delayed(const Duration(milliseconds: 250));
-            final freshPage = await fetchPage();
-            token = extractOntToken(freshPage.body) ?? await _fetchRandToken(creds);
+            token = await _fetchFastCsrfToken(creds, skipCache: true);
             res = await _sendOneShotWrite(
               creds: creds,
               path: addReq.path,
@@ -1383,8 +1407,8 @@ class HuaweiHg8145v5Client {
       } else {
         // Live HG8145V5 wlanmacfilter.asp deletes by exact instance domain path(s).
         final listRes = await fetchPage();
-        final token = extractOntToken(listRes.body) ??
-            await _fetchRandToken(creds);
+        var token = extractOntToken(listRes.body) ??
+            await _fetchFastCsrfToken(creds, skipCache: true);
         final domains = extractMacFilterDomains(listRes.body, normalizedMac);
         if (domains.isEmpty) {
           _lastActiveAt = DateTime.now();
@@ -1395,12 +1419,24 @@ class HuaweiHg8145v5Client {
         };
         const delPath =
             '/html/bbsp/wlanmacfilter/del.cgi?RequestFile=html/bbsp/wlanmacfilter/wlanmacfilter.asp';
-        final res = await _sendOneShotWrite(
+        var res = await _sendOneShotWrite(
           creds: creds,
           path: delPath,
           body: _encodeHuaweiForm(params, token),
           refererPath: pagePath,
         );
+
+        if (res != null && _isSessionExpiredResponse(res.statusCode, res.body)) {
+          await _logoutBestEffortUnlocked(creds);
+          await _loginUnlocked(creds);
+          token = await _fetchFastCsrfToken(creds, skipCache: true);
+          res = await _sendOneShotWrite(
+            creds: creds,
+            path: delPath,
+            body: _encodeHuaweiForm(params, token),
+            refererPath: pagePath,
+          );
+        }
 
         if (res != null && res.statusCode >= 400) {
           throw RouterException(

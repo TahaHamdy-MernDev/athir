@@ -64,7 +64,14 @@ class _LoginScreenState extends State<LoginScreen> {
       if (!ok) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تعذر التحقق من بصمة الإصبع.')),
+          SnackBar(
+            content: Text(
+              AthirStrings.tr(
+                'تعذر التحقق من بصمة الإصبع.',
+                'Biometric verification failed.',
+              ),
+            ),
+          ),
         );
         return;
       }
@@ -103,24 +110,61 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // Brand header
-                    const Row(
+                    // Brand header with quick Theme & Language toggles
+                    Row(
                       children: [
-                        AthirLogo(size: 46),
-                        SizedBox(width: 12),
+                        const AthirLogo(size: 42),
+                        const SizedBox(width: 10),
                         Text(
                           AthirStrings.appName,
                           style: TextStyle(
-                            fontSize: 26,
+                            fontSize: 24,
                             fontWeight: FontWeight.w700,
                             color: AthirColors.textPrimary,
+                          ),
+                        ),
+                        const Spacer(),
+                        IconButton(
+                          tooltip: AthirStrings.tr(
+                            'تبديل المظهر',
+                            'Toggle theme',
+                          ),
+                          onPressed: () => c.setThemeMode(
+                            c.isDark ? ThemeMode.light : ThemeMode.dark,
+                          ),
+                          icon: Icon(
+                            c.isDark
+                                ? Icons.light_mode_outlined
+                                : Icons.dark_mode_outlined,
+                            size: 20,
+                            color: AthirColors.textMuted,
+                          ),
+                        ),
+                        OutlinedButton(
+                          onPressed: () => c.setLocale(
+                            c.locale.languageCode == 'ar'
+                                ? const Locale('en')
+                                : const Locale('ar'),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 34),
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            side: BorderSide(color: AthirColors.border),
+                          ),
+                          child: Text(
+                            c.locale.languageCode == 'ar' ? 'EN' : 'ع',
+                            style: AthirTheme.mono(
+                              size: 12,
+                              weight: FontWeight.w600,
+                              color: AthirColors.textPrimary,
+                            ),
                           ),
                         ),
                       ],
                     ),
                     const SizedBox(height: 24),
-                    const Text(
-                      'اتصل بالراوتر',
+                    Text(
+                      AthirStrings.tr('اتصل بالراوتر', 'Connect to router'),
                       style: TextStyle(
                         fontSize: 24,
                         fontWeight: FontWeight.w700,
@@ -128,8 +172,11 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    const Text(
-                      'أدخل بيانات الدخول لصفحة إدارة الراوتر على شبكتك.',
+                    Text(
+                      AthirStrings.tr(
+                        'أدخل بيانات الدخول لصفحة إدارة الراوتر على شبكتك.',
+                        'Enter the admin credentials for your router on this network.',
+                      ),
                       style: TextStyle(
                         fontSize: 14,
                         color: AthirColors.textMuted,
@@ -147,7 +194,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.error_outline_rounded,
                               color: AthirColors.danger,
                               size: 20,
@@ -159,7 +206,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 children: [
                                   Text(
                                     errCopy.title,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 14,
                                       fontWeight: FontWeight.w600,
                                       color: AthirColors.danger,
@@ -168,7 +215,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   const SizedBox(height: 4),
                                   Text(
                                     errCopy.subtitle,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 13,
                                       color: AthirColors.textMuted,
                                       height: 1.45,
@@ -186,8 +233,11 @@ class _LoginScreenState extends State<LoginScreen> {
                     // Gateway IP
                     Row(
                       children: [
-                        const Text(
-                          'عنوان البوابة (Gateway IP)',
+                        Text(
+                          AthirStrings.tr(
+                            'عنوان البوابة (Gateway IP)',
+                            'Gateway IP',
+                          ),
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w500,
@@ -196,8 +246,11 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                         const Spacer(),
                         if (c.gatewayAutoDetected)
-                          const AthirPill(
-                            label: 'اكتُشف تلقائياً',
+                          AthirPill(
+                            label: AthirStrings.tr(
+                              'اكتُشف تلقائياً',
+                              'Auto-detected',
+                            ),
                             color: AthirColors.success,
                           ),
                       ],
@@ -209,7 +262,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         controller: _hostController,
                         style: AthirTheme.mono(size: 14),
                         keyboardType: TextInputType.url,
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
                           prefixIcon: Icon(
                             Icons.language_rounded,
                             size: 20,
@@ -218,15 +271,18 @@ class _LoginScreenState extends State<LoginScreen> {
                           hintText: '192.168.100.1',
                         ),
                         validator: (v) => (v == null || v.trim().isEmpty)
-                            ? 'أدخل عنوان الراوتر'
+                            ? AthirStrings.tr(
+                                'أدخل عنوان الراوتر',
+                                'Enter router IP',
+                              )
                             : null,
                       ),
                     ),
                     const SizedBox(height: 16),
 
                     // Username
-                    const Text(
-                      'اسم المستخدم',
+                    Text(
+                      AthirStrings.tr('اسم المستخدم', 'Username'),
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w500,
@@ -239,7 +295,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       child: TextFormField(
                         controller: _userController,
                         style: AthirTheme.mono(size: 14),
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
                           prefixIcon: Icon(
                             Icons.person_outline_rounded,
                             size: 20,
@@ -248,15 +304,18 @@ class _LoginScreenState extends State<LoginScreen> {
                           hintText: 'root',
                         ),
                         validator: (v) => (v == null || v.trim().isEmpty)
-                            ? 'أدخل اسم المستخدم'
+                            ? AthirStrings.tr(
+                                'أدخل اسم المستخدم',
+                                'Enter username',
+                              )
                             : null,
                       ),
                     ),
                     const SizedBox(height: 16),
 
                     // Password
-                    const Text(
-                      'كلمة السر',
+                    Text(
+                      AthirStrings.tr('كلمة السر', 'Password'),
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w500,
@@ -271,7 +330,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         obscureText: _obscurePassword,
                         style: AthirTheme.mono(size: 14),
                         decoration: InputDecoration(
-                          prefixIcon: const Icon(
+                          prefixIcon: Icon(
                             Icons.lock_outline_rounded,
                             size: 20,
                             color: AthirColors.textMuted,
@@ -291,7 +350,10 @@ class _LoginScreenState extends State<LoginScreen> {
                           hintText: '••••••••••',
                         ),
                         validator: (v) => (v == null || v.isEmpty)
-                            ? 'أدخل كلمة السر'
+                            ? AthirStrings.tr(
+                                'أدخل كلمة السر',
+                                'Enter password',
+                              )
                             : null,
                       ),
                     ),
@@ -309,8 +371,11 @@ class _LoginScreenState extends State<LoginScreen> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text(
-                                  'احفظ كلمة السر للمرة القادمة',
+                                Text(
+                                  AthirStrings.tr(
+                                    'احفظ كلمة السر للمرة القادمة',
+                                    'Remember password',
+                                  ),
                                   style: TextStyle(
                                     fontSize: 14,
                                     fontWeight: FontWeight.w600,
@@ -320,9 +385,15 @@ class _LoginScreenState extends State<LoginScreen> {
                                 const SizedBox(height: 2),
                                 Text(
                                   c.biometricAvailable
-                                      ? 'محمية ببصمة الإصبع على هذا الهاتف.'
-                                      : 'محمية ومشفّرة على هذا الهاتف.',
-                                  style: const TextStyle(
+                                      ? AthirStrings.tr(
+                                          'محمية ببصمة الإصبع على هذا الهاتف.',
+                                          'Protected by biometrics on this phone.',
+                                        )
+                                      : AthirStrings.tr(
+                                          'محمية ومشفّرة على هذا الهاتف.',
+                                          'Encrypted on this device.',
+                                        ),
+                                  style: TextStyle(
                                     fontSize: 12,
                                     color: AthirColors.textMuted,
                                   ),
@@ -345,7 +416,7 @@ class _LoginScreenState extends State<LoginScreen> {
                           ? null
                           : () => _submit(overrideLockout: isLockout),
                       child: c.isBusy
-                          ? const SizedBox(
+                          ? SizedBox(
                               width: 20,
                               height: 20,
                               child: CircularProgressIndicator(
@@ -355,15 +426,26 @@ class _LoginScreenState extends State<LoginScreen> {
                             )
                           : Text(
                               isLockout
-                                  ? 'متابعة المحاولة'
-                                  : (hasError ? 'حاول مرة أخرى' : 'اتصال'),
+                                  ? AthirStrings.tr(
+                                      'متابعة المحاولة',
+                                      'Continue anyway',
+                                    )
+                                  : (hasError
+                                      ? AthirStrings.tr(
+                                          'حاول مرة أخرى',
+                                          'Try again',
+                                        )
+                                      : AthirStrings.tr('اتصال', 'Connect')),
                             ),
                     ),
                     const SizedBox(height: 20),
 
-                    const Center(
+                    Center(
                       child: Text(
-                        'يدعم راوتر Huawei HG8145V5',
+                        AthirStrings.tr(
+                          'يدعم راوتر Huawei HG8145V5',
+                          'Supports Huawei HG8145V5 router',
+                        ),
                         style: TextStyle(
                           fontSize: 12,
                           color: AthirColors.textMuted,

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../state/router_controller.dart';
 import 'devices_tab.dart';
@@ -47,7 +48,7 @@ class _HomeShellState extends State<HomeShell> {
         ),
       ),
       bottomNavigationBar: Container(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           color: AthirColors.surface,
           border: Border(
             top: BorderSide(color: AthirColors.border, width: 1),
@@ -60,14 +61,14 @@ class _HomeShellState extends State<HomeShell> {
             child: Row(
               children: [
                 _NavItem(
-                  label: 'الرئيسية',
+                  label: AthirStrings.tr('الرئيسية', 'Home'),
                   icon: Icons.shield_outlined,
                   activeIcon: Icons.shield_rounded,
                   selected: _index == 0,
                   onTap: () => _selectTab(0),
                 ),
                 _NavItem(
-                  label: 'الأجهزة',
+                  label: AthirStrings.tr('الأجهزة', 'Devices'),
                   icon: Icons.devices_outlined,
                   activeIcon: Icons.devices_rounded,
                   selected: _index == 1,
@@ -75,14 +76,14 @@ class _HomeShellState extends State<HomeShell> {
                   onTap: () => _selectTab(1),
                 ),
                 _NavItem(
-                  label: 'الواي فاي',
+                  label: AthirStrings.tr('الواي فاي', 'Wi-Fi'),
                   icon: Icons.wifi_rounded,
                   activeIcon: Icons.wifi_rounded,
                   selected: _index == 2,
                   onTap: () => _selectTab(2),
                 ),
                 _NavItem(
-                  label: 'الإعدادات',
+                  label: AthirStrings.tr('الإعدادات', 'Settings'),
                   icon: Icons.tune_rounded,
                   activeIcon: Icons.tune_rounded,
                   selected: _index == 3,
@@ -134,7 +135,7 @@ class _NavItem extends StatelessWidget {
                     child: Container(
                       width: 8,
                       height: 8,
-                      decoration: const BoxDecoration(
+                      decoration: BoxDecoration(
                         color: AthirColors.warning,
                         shape: BoxShape.circle,
                       ),

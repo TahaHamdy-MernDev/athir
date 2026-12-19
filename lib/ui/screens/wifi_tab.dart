@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../router/router_models.dart';
 import '../../state/router_controller.dart';
@@ -79,7 +80,11 @@ class _WifiTabState extends State<WifiTab> {
   ({String label, Color color, double progress})? _evaluateStrength(String p) {
     if (p.isEmpty) return null;
     if (p.length < 8) {
-      return (label: 'ضعيفة (أقل من 8 أحرف)', color: AthirColors.danger, progress: 0.25);
+      return (
+        label: AthirStrings.tr('ضعيفة (أقل من 8 أحرف)', 'Weak (< 8 chars)'),
+        color: AthirColors.danger,
+        progress: 0.25,
+      );
     }
     var score = 0;
     if (p.length >= 10) score++;
@@ -87,9 +92,17 @@ class _WifiTabState extends State<WifiTab> {
     if (RegExp(r'[A-Z]').hasMatch(p) && RegExp(r'[a-z]').hasMatch(p)) score++;
     if (RegExp(r'[0-9]').hasMatch(p)) score++;
     if (score >= 3) {
-      return (label: 'قوية', color: AthirColors.success, progress: 1.0);
+      return (
+        label: AthirStrings.tr('قوية', 'Strong'),
+        color: AthirColors.success,
+        progress: 1.0,
+      );
     }
-    return (label: 'متوسطة', color: AthirColors.warning, progress: 0.62);
+    return (
+      label: AthirStrings.tr('متوسطة', 'Medium'),
+      color: AthirColors.warning,
+      progress: 0.62,
+    );
   }
 
   Future<void> _save() async {
@@ -98,14 +111,25 @@ class _WifiTabState extends State<WifiTab> {
 
     if (_scope != WifiBandScope.all && ssid.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('أدخل اسم الشبكة أولاً.')),
+        SnackBar(
+          content: Text(
+            AthirStrings.tr('أدخل اسم الشبكة أولاً.', 'Enter network name first.'),
+          ),
+        ),
       );
       return;
     }
 
     if (pass.isNotEmpty && pass.length < 8) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('كلمة السر يجب أن تكون 8 أحرف على الأقل.')),
+        SnackBar(
+          content: Text(
+            AthirStrings.tr(
+              'كلمة السر يجب أن تكون 8 أحرف على الأقل.',
+              'Password must be at least 8 characters.',
+            ),
+          ),
+        ),
       );
       return;
     }
@@ -138,9 +162,19 @@ class _WifiTabState extends State<WifiTab> {
         content: Text(
           ok
               ? (_scope == WifiBandScope.all
-                  ? 'تم حفظ الإعدادات للشبكتين (2.4 و 5 جيجا).'
-                  : 'تم حفظ إعدادات الواي فاي بنجاح.')
-              : (widget.controller.errorMessage ?? 'تعذر حفظ إعدادات الواي فاي.'),
+                  ? AthirStrings.tr(
+                      'تم حفظ الإعدادات للشبكتين (2.4 و 5 جيجا).',
+                      'Saved settings for both 2.4 & 5 GHz bands.',
+                    )
+                  : AthirStrings.tr(
+                      'تم حفظ إعدادات الواي فاي بنجاح.',
+                      'Wi-Fi settings saved.',
+                    ))
+              : (widget.controller.errorMessage ??
+                  AthirStrings.tr(
+                    'تعذر حفظ إعدادات الواي فاي.',
+                    'Failed to save Wi-Fi settings.',
+                  )),
         ),
       ),
     );
@@ -172,8 +206,8 @@ class _WifiTabState extends State<WifiTab> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const Text(
-                        'شبكة الواي فاي',
+                      Text(
+                        AthirStrings.tr('شبكة الواي فاي', 'Wi-Fi settings'),
                         style: TextStyle(
                           fontSize: 24,
                           fontWeight: FontWeight.w700,
@@ -194,8 +228,8 @@ class _WifiTabState extends State<WifiTab> {
                       const SizedBox(height: 18),
 
                       // SSID
-                      const Text(
-                        'اسم الشبكة (SSID)',
+                      Text(
+                        AthirStrings.tr('اسم الشبكة (SSID)', 'Network name (SSID)'),
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w500,
@@ -210,7 +244,10 @@ class _WifiTabState extends State<WifiTab> {
                           style: AthirTheme.mono(size: 14),
                           decoration: InputDecoration(
                             hintText: isAll && !sameSsid
-                                ? 'اتركه فارغاً للإبقاء على اسم كل شبكة'
+                                ? AthirStrings.tr(
+                                    'اتركه فارغاً للإبقاء على اسم كل شبكة',
+                                    'Leave empty to keep each band name',
+                                  )
                                 : 'Athir_5G',
                           ),
                         ),
@@ -218,8 +255,11 @@ class _WifiTabState extends State<WifiTab> {
                       if (isAll && !sameSsid) ...[
                         const SizedBox(height: 6),
                         Text(
-                          'الأسماء الحالية مختلفة (${snap.band5.ssid} · ${snap.band24.ssid}). اكتب اسماً جديداً فقط إذا أردت توحيدهما.',
-                          style: const TextStyle(
+                          AthirStrings.tr(
+                            'الأسماء الحالية مختلفة (${snap.band5.ssid} · ${snap.band24.ssid}). اكتب اسماً جديداً فقط إذا أردت توحيدهما.',
+                            'Current names differ (${snap.band5.ssid} · ${snap.band24.ssid}). Enter a name only to unify them.',
+                          ),
+                          style: TextStyle(
                             fontSize: 11,
                             color: AthirColors.textMuted,
                           ),
@@ -230,8 +270,8 @@ class _WifiTabState extends State<WifiTab> {
                       // Password + Suggest button
                       Row(
                         children: [
-                          const Text(
-                            'كلمة السر',
+                          Text(
+                            AthirStrings.tr('كلمة السر', 'Password'),
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w500,
@@ -253,9 +293,9 @@ class _WifiTabState extends State<WifiTab> {
                               Icons.auto_awesome_rounded,
                               size: 15,
                             ),
-                            label: const Text(
-                              'اقترح كلمة سر',
-                              style: TextStyle(fontSize: 12),
+                            label: Text(
+                              AthirStrings.tr('اقترح كلمة سر', 'Suggest'),
+                              style: const TextStyle(fontSize: 12),
                             ),
                           ),
                         ],
@@ -270,7 +310,10 @@ class _WifiTabState extends State<WifiTab> {
                           style: AthirTheme.mono(size: 14),
                           decoration: InputDecoration(
                             hintText: isAll && !samePass
-                                ? 'اكتب كلمة سر جديدة لتوحيد الشبكتين'
+                                ? AthirStrings.tr(
+                                    'اكتب كلمة سر جديدة لتوحيد الشبكتين',
+                                    'Enter a new password to unify both bands',
+                                  )
                                 : '••••••••••',
                             suffixIcon: IconButton(
                               onPressed: () => setState(
@@ -330,9 +373,12 @@ class _WifiTabState extends State<WifiTab> {
                               ),
                               child: Row(
                                 children: [
-                                  const Expanded(
+                                  Expanded(
                                     child: Text(
-                                      'عزل الأجهزة (AP Isolation)',
+                                      AthirStrings.tr(
+                                        'عزل الأجهزة (AP Isolation)',
+                                        'AP Isolation',
+                                      ),
                                       style: TextStyle(
                                         fontSize: 14,
                                         fontWeight: FontWeight.w500,
@@ -356,9 +402,12 @@ class _WifiTabState extends State<WifiTab> {
                               ),
                               child: Row(
                                 children: [
-                                  const Expanded(
+                                  Expanded(
                                     child: Text(
-                                      'أقصى عدد أجهزة',
+                                      AthirStrings.tr(
+                                        'أقصى عدد أجهزة',
+                                        'Max connected devices',
+                                      ),
                                       style: TextStyle(
                                         fontSize: 14,
                                         fontWeight: FontWeight.w500,
@@ -398,9 +447,9 @@ class _WifiTabState extends State<WifiTab> {
                       ),
                       const SizedBox(height: 14),
 
-                      const AthirCard(
+                      AthirCard(
                         color: AthirColors.surfaceElevated,
-                        padding: EdgeInsets.all(14),
+                        padding: const EdgeInsets.all(14),
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -409,10 +458,13 @@ class _WifiTabState extends State<WifiTab> {
                               size: 18,
                               color: AthirColors.textMuted,
                             ),
-                            SizedBox(width: 10),
+                            const SizedBox(width: 10),
                             Expanded(
                               child: Text(
-                                'تغيير الاسم أو كلمة السر يفصل كل الأجهزة، ومنها هذا الهاتف، ثم تعيد الاتصال.',
+                                AthirStrings.tr(
+                                  'تغيير الاسم أو كلمة السر يفصل كل الأجهزة، ومنها هذا الهاتف، ثم تعيد الاتصال.',
+                                  'Changing the name or password disconnects all devices briefly, including this phone.',
+                                ),
                                 style: TextStyle(
                                   fontSize: 12,
                                   color: AthirColors.textMuted,
@@ -430,7 +482,7 @@ class _WifiTabState extends State<WifiTab> {
                       FilledButton(
                         onPressed: c.isBusy ? null : _save,
                         child: c.isBusy
-                            ? const SizedBox(
+                            ? SizedBox(
                                 width: 20,
                                 height: 20,
                                 child: CircularProgressIndicator(
@@ -439,7 +491,15 @@ class _WifiTabState extends State<WifiTab> {
                                 ),
                               )
                             : Text(
-                                isAll ? 'حفظ للشبكتين' : 'حفظ التغييرات',
+                                isAll
+                                    ? AthirStrings.tr(
+                                        'حفظ للشبكتين',
+                                        'Save both bands',
+                                      )
+                                    : AthirStrings.tr(
+                                        'حفظ التغييرات',
+                                        'Save changes',
+                                      ),
                               ),
                       ),
                       const SizedBox(height: 10),
@@ -453,7 +513,9 @@ class _WifiTabState extends State<WifiTab> {
                           ),
                         ),
                         icon: const Icon(Icons.qr_code_2_rounded, size: 18),
-                        label: const Text('شارك بـ QR'),
+                        label: Text(
+                          AthirStrings.tr('شارك بـ QR', 'Share QR'),
+                        ),
                       ),
                     ],
                   ),

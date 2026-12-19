@@ -33,29 +33,38 @@ class OverviewTab extends StatelessWidget {
   ({String label, Color color, String hint}) _evalRx(double? rx) {
     if (rx == null) {
       return (
-        label: 'غير متاح',
+        label: AthirStrings.tr('غير متاح', 'Unavailable'),
         color: AthirColors.textMuted,
-        hint: 'تعذر قراءة إشارة الفايبر',
+        hint: AthirStrings.tr(
+          'تعذر قراءة إشارة الفايبر',
+          'Could not read fiber signal',
+        ),
       );
     }
     if (rx <= -12.0 && rx >= -25.0) {
       return (
-        label: 'ممتاز',
+        label: AthirStrings.tr('ممتاز', 'Optimal'),
         color: AthirColors.success,
-        hint: 'إشارة قوية ومستقرة',
+        hint: AthirStrings.tr('إشارة قوية ومستقرة', 'Strong & stable signal'),
       );
     }
     if ((rx < -25.0 && rx >= -27.0) || (rx > -12.0 && rx <= -8.0)) {
       return (
-        label: 'قريب من الحد',
+        label: AthirStrings.tr('قريب من الحد', 'Borderline'),
         color: AthirColors.warning,
-        hint: 'الإشارة أضعف من المثالي',
+        hint: AthirStrings.tr(
+          'الإشارة أضعف من المثالي',
+          'Signal weaker than ideal',
+        ),
       );
     }
     return (
-      label: 'ضعيف',
+      label: AthirStrings.tr('ضعيف', 'Weak'),
       color: AthirColors.danger,
-      hint: 'تحتاج مراجعة كابل الفايبر',
+      hint: AthirStrings.tr(
+        'تحتاج مراجعة كابل الفايبر',
+        'Check fiber cable connection',
+      ),
     );
   }
 
@@ -70,7 +79,7 @@ class OverviewTab extends StatelessWidget {
       context: context,
       isScrollControlled: true,
       backgroundColor: AthirColors.surface,
-      shape: const RoundedRectangleBorder(
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
         side: BorderSide(color: AthirColors.border),
       ),
@@ -94,8 +103,11 @@ class OverviewTab extends StatelessWidget {
               const SizedBox(height: 16),
               Row(
                 children: [
-                  const Text(
-                    'تفاصيل خط الفايبر والراوتر',
+                  Text(
+                    AthirStrings.tr(
+                      'تفاصيل خط الفايبر والراوتر',
+                      'Fiber line & router details',
+                    ),
                     style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
@@ -117,8 +129,14 @@ class OverviewTab extends StatelessWidget {
                 child: Column(
                   children: [
                     _SheetRow(
-                      label: 'حالة الاتصال (ONT)',
-                      normalRange: 'الطبيعي: O5 (متصل ومستقر)',
+                      label: AthirStrings.tr(
+                        'حالة الاتصال (ONT)',
+                        'ONT status',
+                      ),
+                      normalRange: AthirStrings.tr(
+                        'الطبيعي: O5 (متصل ومستقر)',
+                        'Normal: O5 (connected & stable)',
+                      ),
                       value: opt.ontStatus,
                       valueColor: opt.ontStatus.toUpperCase().contains('O5')
                           ? AthirColors.success
@@ -126,8 +144,14 @@ class OverviewTab extends StatelessWidget {
                     ),
                     const Divider(height: 1),
                     _SheetRow(
-                      label: 'قوة الاستقبال (RX)',
-                      normalRange: 'الطبيعي: -12 إلى -25 dBm',
+                      label: AthirStrings.tr(
+                        'قوة الاستقبال (RX)',
+                        'RX power',
+                      ),
+                      normalRange: AthirStrings.tr(
+                        'الطبيعي: -12 إلى -25 dBm',
+                        'Normal: -12 to -25 dBm',
+                      ),
                       value: opt.rxPowerDbm != null
                           ? '${opt.rxPowerDbm!.toStringAsFixed(2)} dBm'
                           : '—',
@@ -135,8 +159,14 @@ class OverviewTab extends StatelessWidget {
                     ),
                     const Divider(height: 1),
                     _SheetRow(
-                      label: 'قوة الإرسال (TX)',
-                      normalRange: 'الطبيعي: 0.5 إلى 5.0 dBm',
+                      label: AthirStrings.tr(
+                        'قوة الإرسال (TX)',
+                        'TX power',
+                      ),
+                      normalRange: AthirStrings.tr(
+                        'الطبيعي: 0.5 إلى 5.0 dBm',
+                        'Normal: 0.5 to 5.0 dBm',
+                      ),
                       value: opt.txPowerDbm != null
                           ? '${opt.txPowerDbm!.toStringAsFixed(2)} dBm'
                           : '—',
@@ -146,8 +176,14 @@ class OverviewTab extends StatelessWidget {
                     ),
                     const Divider(height: 1),
                     _SheetRow(
-                      label: 'حرارة الفايبر',
-                      normalRange: 'الطبيعي: أقل من 65°C',
+                      label: AthirStrings.tr(
+                        'حرارة الفايبر',
+                        'Fiber temperature',
+                      ),
+                      normalRange: AthirStrings.tr(
+                        'الطبيعي: أقل من 65°C',
+                        'Normal: below 65°C',
+                      ),
                       value: opt.temperatureC != null
                           ? '${opt.temperatureC!.toStringAsFixed(1)}°C'
                           : '—',
@@ -158,8 +194,14 @@ class OverviewTab extends StatelessWidget {
                     if (opt.voltageMv != null) ...[
                       const Divider(height: 1),
                       _SheetRow(
-                        label: 'الجهد (Voltage)',
-                        normalRange: 'الطبيعي: 3000 إلى 3600 mV',
+                        label: AthirStrings.tr(
+                          'الجهد (Voltage)',
+                          'Voltage',
+                        ),
+                        normalRange: AthirStrings.tr(
+                          'الطبيعي: 3000 إلى 3600 mV',
+                          'Normal: 3000 to 3600 mV',
+                        ),
                         value: '${opt.voltageMv!.toStringAsFixed(0)} mV',
                         valueColor: (opt.voltageMv! >= 3000 &&
                                 opt.voltageMv! <= 3600)
@@ -170,8 +212,14 @@ class OverviewTab extends StatelessWidget {
                     if (opt.biasCurrentMa != null) ...[
                       const Divider(height: 1),
                       _SheetRow(
-                        label: 'تيار الليزر (Bias)',
-                        normalRange: 'الطبيعي: 5 إلى 70 mA',
+                        label: AthirStrings.tr(
+                          'تيار الليزر (Bias)',
+                          'Laser bias current',
+                        ),
+                        normalRange: AthirStrings.tr(
+                          'الطبيعي: 5 إلى 70 mA',
+                          'Normal: 5 to 70 mA',
+                        ),
                         value: '${opt.biasCurrentMa!.toStringAsFixed(1)} mA',
                         valueColor: (opt.biasCurrentMa! >= 5 &&
                                 opt.biasCurrentMa! <= 70)
@@ -183,8 +231,14 @@ class OverviewTab extends StatelessWidget {
                         vitals.memoryPercent != null) ...[
                       const Divider(height: 1),
                       _SheetRow(
-                        label: 'المعالج / الذاكرة',
-                        normalRange: 'الطبيعي: أقل من 80%',
+                        label: AthirStrings.tr(
+                          'المعالج / الذاكرة',
+                          'CPU / Memory',
+                        ),
+                        normalRange: AthirStrings.tr(
+                          'الطبيعي: أقل من 80%',
+                          'Normal: below 80%',
+                        ),
                         value:
                             'CPU ${vitals.cpuPercent ?? '—'}% · RAM ${vitals.memoryPercent ?? '—'}%',
                         valueColor: AthirColors.textPrimary,
@@ -240,14 +294,14 @@ class OverviewTab extends StatelessWidget {
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const AthirPill(
-                        label: 'متصل بالراوتر',
+                      AthirPill(
+                        label: AthirStrings.tr('متصل بالراوتر', 'Connected'),
                         color: AthirColors.success,
                         dot: true,
                       ),
                       const SizedBox(width: 4),
                       IconButton(
-                        tooltip: 'تحديث',
+                        tooltip: AthirStrings.tr('تحديث', 'Refresh'),
                         onPressed: controller.isBusy ? null : controller.refresh,
                         icon: controller.isBusy
                             ? const SizedBox(
@@ -255,7 +309,7 @@ class OverviewTab extends StatelessWidget {
                                 height: 18,
                                 child: CircularProgressIndicator(strokeWidth: 2),
                               )
-                            : const Icon(
+                            : Icon(
                                 Icons.refresh_rounded,
                                 size: 20,
                                 color: AthirColors.textMuted,
@@ -295,16 +349,22 @@ class OverviewTab extends StatelessWidget {
                                   const SizedBox(width: 8),
                                   Text(
                                     pending.isEmpty
-                                        ? 'شبكتك آمنة'
-                                        : 'شبكتك تحتاج انتباهك',
-                                    style: const TextStyle(
+                                        ? AthirStrings.tr(
+                                            'شبكتك آمنة',
+                                            'Your network is secure',
+                                          )
+                                        : AthirStrings.tr(
+                                            'شبكتك تحتاج انتباهك',
+                                            'Needs your attention',
+                                          ),
+                                    style: TextStyle(
                                       fontSize: 18,
                                       fontWeight: FontWeight.w700,
                                       color: AthirColors.textPrimary,
                                     ),
                                   ),
                                   const Spacer(),
-                                  const Icon(
+                                  Icon(
                                     Icons.chevron_right_rounded,
                                     color: AthirColors.textMuted,
                                   ),
@@ -315,8 +375,8 @@ class OverviewTab extends StatelessWidget {
                                 crossAxisAlignment: CrossAxisAlignment.baseline,
                                 textBaseline: TextBaseline.alphabetic,
                                 children: [
-                                  const Text(
-                                    'الدرجة',
+                                  Text(
+                                    AthirStrings.tr('الدرجة', 'Score'),
                                     style: TextStyle(
                                       fontSize: 13,
                                       color: AthirColors.textMuted,
@@ -340,8 +400,11 @@ class OverviewTab extends StatelessWidget {
                                     ),
                                   ),
                                   const SizedBox(width: 8),
-                                  const Text(
-                                    '· آخر فحص الآن',
+                                  Text(
+                                    AthirStrings.tr(
+                                      '· آخر فحص الآن',
+                                      '· Just checked',
+                                    ),
                                     style: TextStyle(
                                       fontSize: 12,
                                       color: AthirColors.textMuted,
@@ -384,8 +447,8 @@ class OverviewTab extends StatelessWidget {
                                     ),
                                   ),
                                   const SizedBox(width: 8),
-                                  const Text(
-                                    'حالة خط الفايبر',
+                                  Text(
+                                    AthirStrings.tr('حالة خط الفايبر', 'Fiber line health'),
                                     style: TextStyle(
                                       fontSize: 14,
                                       fontWeight: FontWeight.w600,
@@ -404,8 +467,11 @@ class OverviewTab extends StatelessWidget {
                                 crossAxisAlignment: CrossAxisAlignment.baseline,
                                 textBaseline: TextBaseline.alphabetic,
                                 children: [
-                                  const Text(
-                                    'قوة الاستقبال (RX)',
+                                  Text(
+                                    AthirStrings.tr(
+                                      'قوة الاستقبال (RX)',
+                                      'RX power',
+                                    ),
                                     style: TextStyle(
                                       fontSize: 12,
                                       color: AthirColors.textMuted,
@@ -434,8 +500,8 @@ class OverviewTab extends StatelessWidget {
                               const SizedBox(height: 8),
                               Row(
                                 children: [
-                                  const Text(
-                                    'الطبيعي: ',
+                                  Text(
+                                    AthirStrings.tr('الطبيعي: ', 'Normal: '),
                                     style: TextStyle(
                                       fontSize: 11,
                                       color: AthirColors.textMuted,
@@ -469,7 +535,7 @@ class OverviewTab extends StatelessWidget {
                                 children: [
                                   Expanded(
                                     child: _MiniPillMetric(
-                                      label: 'الإرسال TX',
+                                      label: AthirStrings.tr('الإرسال TX', 'TX power'),
                                       value: opt.txPowerDbm != null
                                           ? '${opt.txPowerDbm!.toStringAsFixed(1)} dBm'
                                           : '—',
@@ -479,7 +545,7 @@ class OverviewTab extends StatelessWidget {
                                   const SizedBox(width: 8),
                                   Expanded(
                                     child: _MiniPillMetric(
-                                      label: 'الحرارة',
+                                      label: AthirStrings.tr('الحرارة', 'Temp'),
                                       value: opt.temperatureC != null
                                           ? '${opt.temperatureC!.toStringAsFixed(0)}°C'
                                           : '—',
@@ -496,7 +562,10 @@ class OverviewTab extends StatelessWidget {
                         if (pending.isNotEmpty) ...[
                           const SizedBox(height: 20),
                           AthirSectionHeader(
-                            title: 'يحتاج انتباهك',
+                            title: AthirStrings.tr(
+                              'يحتاج انتباهك',
+                              'Needs attention',
+                            ),
                             count: pending.length,
                             badgeColor: AthirColors.warning,
                             trailing: TextButton(
@@ -507,7 +576,9 @@ class OverviewTab extends StatelessWidget {
                                   ),
                                 ),
                               ),
-                              child: const Text('فحص الأمان'),
+                              child: Text(
+                                AthirStrings.tr('فحص الأمان', 'Security audit'),
+                              ),
                             ),
                           ),
                           const SizedBox(height: 10),
@@ -526,7 +597,7 @@ class OverviewTab extends StatelessWidget {
                                       color: AthirColors.warningSoft,
                                       borderRadius: BorderRadius.circular(10),
                                     ),
-                                    child: const Icon(
+                                    child: Icon(
                                       Icons.warning_amber_rounded,
                                       color: AthirColors.warning,
                                       size: 20,
@@ -540,7 +611,7 @@ class OverviewTab extends StatelessWidget {
                                       children: [
                                         Text(
                                           AthirStrings.auditTitle(item.id),
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontSize: 14,
                                             fontWeight: FontWeight.w600,
                                             color: AthirColors.textPrimary,
@@ -551,7 +622,7 @@ class OverviewTab extends StatelessWidget {
                                           AthirStrings.auditIssueDescription(
                                             item.id,
                                           ),
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontSize: 12,
                                             color: AthirColors.textMuted,
                                           ),
@@ -569,12 +640,14 @@ class OverviewTab extends StatelessWidget {
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 12,
                                       ),
-                                      side: const BorderSide(
+                                      side: BorderSide(
                                         color: AthirColors.accent,
                                       ),
                                       foregroundColor: AthirColors.accent,
                                     ),
-                                    child: const Text('أصلح'),
+                                    child: Text(
+                                      AthirStrings.tr('أصلح', 'Fix'),
+                                    ),
                                   ),
                                 ],
                               ),
@@ -598,7 +671,7 @@ class OverviewTab extends StatelessWidget {
                                   color: AthirColors.surfaceElevated,
                                   borderRadius: BorderRadius.circular(10),
                                 ),
-                                child: const Icon(
+                                child: Icon(
                                   Icons.devices_rounded,
                                   color: AthirColors.accent,
                                   size: 20,
@@ -610,8 +683,11 @@ class OverviewTab extends StatelessWidget {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      '$activeCount أجهزة متصلة',
-                                      style: const TextStyle(
+                                      AthirStrings.tr(
+                                        '$activeCount أجهزة متصلة',
+                                        '$activeCount connected devices',
+                                      ),
+                                      style: TextStyle(
                                         fontSize: 15,
                                         fontWeight: FontWeight.w600,
                                         color: AthirColors.textPrimary,
@@ -620,11 +696,19 @@ class OverviewTab extends StatelessWidget {
                                     const SizedBox(height: 2),
                                     Text(
                                       newCount > 0
-                                          ? (newCount == 1
-                                              ? 'جهاز واحد جديد'
-                                              : '$newCount أجهزة جديدة')
-                                          : 'كل الأجهزة معروفة',
-                                      style: const TextStyle(
+                                          ? AthirStrings.tr(
+                                              newCount == 1
+                                                  ? 'جهاز واحد جديد'
+                                                  : '$newCount أجهزة جديدة',
+                                              newCount == 1
+                                                  ? '1 new device'
+                                                  : '$newCount new devices',
+                                            )
+                                          : AthirStrings.tr(
+                                              'كل الأجهزة معروفة',
+                                              'All devices recognized',
+                                            ),
+                                      style: TextStyle(
                                         fontSize: 12,
                                         color: AthirColors.textMuted,
                                       ),
@@ -633,13 +717,13 @@ class OverviewTab extends StatelessWidget {
                                 ),
                               ),
                               if (newCount > 0) ...[
-                                const AthirPill(
-                                  label: 'جديد',
+                                AthirPill(
+                                  label: AthirStrings.tr('جديد', 'New'),
                                   color: AthirColors.warning,
                                 ),
                                 const SizedBox(width: 6),
                               ],
-                              const Icon(
+                              Icon(
                                 Icons.chevron_right_rounded,
                                 color: AthirColors.textMuted,
                               ),
@@ -666,7 +750,7 @@ class OverviewTab extends StatelessWidget {
                                   color: AthirColors.surfaceElevated,
                                   borderRadius: BorderRadius.circular(10),
                                 ),
-                                child: const Icon(
+                                child: Icon(
                                   Icons.qr_code_2_rounded,
                                   color: AthirColors.accent,
                                   size: 22,
@@ -679,7 +763,10 @@ class OverviewTab extends StatelessWidget {
                                   children: [
                                     Text(
                                       primarySsid.isEmpty
-                                          ? 'شبكة الواي فاي'
+                                          ? AthirStrings.tr(
+                                              'شبكة الواي فاي',
+                                              'Wi-Fi network',
+                                            )
                                           : primarySsid,
                                       style: AthirTheme.mono(
                                         size: 14,
@@ -687,8 +774,11 @@ class OverviewTab extends StatelessWidget {
                                       ),
                                     ),
                                     const SizedBox(height: 2),
-                                    const Text(
-                                      'شارك الشبكة بـ QR',
+                                    Text(
+                                      AthirStrings.tr(
+                                        'شارك الشبكة بـ QR',
+                                        'Share Wi-Fi via QR',
+                                      ),
                                       style: TextStyle(
                                         fontSize: 12,
                                         color: AthirColors.textMuted,
@@ -697,7 +787,7 @@ class OverviewTab extends StatelessWidget {
                                   ],
                                 ),
                               ),
-                              const Icon(
+                              Icon(
                                 Icons.chevron_right_rounded,
                                 color: AthirColors.textMuted,
                               ),
@@ -715,7 +805,12 @@ class OverviewTab extends StatelessWidget {
                                       context,
                                       pending.map((e) => e.id).toList(),
                                     ),
-                            child: Text('أصلح الكل (${pending.length})'),
+                            child: Text(
+                              AthirStrings.tr(
+                                'أصلح الكل (${pending.length})',
+                                'Fix all (${pending.length})',
+                              ),
+                            ),
                           ),
                         ],
                       ],
@@ -839,7 +934,7 @@ class _MiniPillMetric extends StatelessWidget {
         children: [
           Text(
             label,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12,
               color: AthirColors.textMuted,
             ),
@@ -887,7 +982,7 @@ class _SheetRow extends StatelessWidget {
               children: [
                 Text(
                   label,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                     color: AthirColors.textPrimary,
@@ -896,7 +991,7 @@ class _SheetRow extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   normalRange,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
                     color: AthirColors.textMuted,
                   ),

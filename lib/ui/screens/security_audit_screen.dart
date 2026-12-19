@@ -38,7 +38,7 @@ class SecurityAuditScreen extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const AthirBackBar(parentLabel: 'الرئيسية'),
+                AthirBackBar(parentLabel: AthirStrings.tr('الرئيسية', 'Home')),
                 Expanded(
                   child: ListView(
                     padding: const EdgeInsets.symmetric(
@@ -46,8 +46,8 @@ class SecurityAuditScreen extends StatelessWidget {
                       vertical: 8,
                     ),
                     children: [
-                      const Text(
-                        'فحص الأمان',
+                      Text(
+                        AthirStrings.tr('فحص الأمان', 'Security audit'),
                         style: TextStyle(
                           fontSize: 24,
                           fontWeight: FontWeight.w700,
@@ -56,8 +56,11 @@ class SecurityAuditScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        '${passed.length} من ${items.length} فحوصات سليمة.',
-                        style: const TextStyle(
+                        AthirStrings.tr(
+                          '${passed.length} من ${items.length} فحوصات سليمة.',
+                          '${passed.length} of ${items.length} checks passed.',
+                        ),
+                        style: TextStyle(
                           fontSize: 14,
                           color: AthirColors.textMuted,
                         ),
@@ -65,7 +68,10 @@ class SecurityAuditScreen extends StatelessWidget {
                       if (pending.isNotEmpty) ...[
                         const SizedBox(height: 22),
                         AthirSectionHeader(
-                          title: 'يحتاج انتباهك',
+                          title: AthirStrings.tr(
+                            'يحتاج انتباهك',
+                            'Needs attention',
+                          ),
                           count: pending.length,
                           badgeColor: AthirColors.warning,
                         ),
@@ -82,7 +88,7 @@ class SecurityAuditScreen extends StatelessWidget {
                                     color: AthirColors.warningSoft,
                                     borderRadius: BorderRadius.circular(10),
                                   ),
-                                  child: const Icon(
+                                  child: Icon(
                                     Icons.warning_amber_rounded,
                                     color: AthirColors.warning,
                                     size: 20,
@@ -95,7 +101,7 @@ class SecurityAuditScreen extends StatelessWidget {
                                     children: [
                                       Text(
                                         AthirStrings.auditTitle(item.id),
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 14,
                                           fontWeight: FontWeight.w600,
                                           color: AthirColors.textPrimary,
@@ -106,7 +112,7 @@ class SecurityAuditScreen extends StatelessWidget {
                                         AthirStrings.auditIssueDescription(
                                           item.id,
                                         ),
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 12,
                                           color: AthirColors.textMuted,
                                         ),
@@ -124,12 +130,12 @@ class SecurityAuditScreen extends StatelessWidget {
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 12,
                                     ),
-                                    side: const BorderSide(
+                                    side: BorderSide(
                                       color: AthirColors.accent,
                                     ),
                                     foregroundColor: AthirColors.accent,
                                   ),
-                                  child: const Text('أصلح'),
+                                  child: Text(AthirStrings.tr('أصلح', 'Fix')),
                                 ),
                               ],
                             ),
@@ -140,7 +146,7 @@ class SecurityAuditScreen extends StatelessWidget {
                       if (passed.isNotEmpty) ...[
                         const SizedBox(height: 20),
                         AthirSectionHeader(
-                          title: 'سليمة',
+                          title: AthirStrings.tr('سليمة', 'Passed'),
                           count: passed.length,
                           badgeColor: AthirColors.success,
                         ),
@@ -158,7 +164,7 @@ class SecurityAuditScreen extends StatelessWidget {
                                   ),
                                   child: Row(
                                     children: [
-                                      const Icon(
+                                      Icon(
                                         Icons.check_circle_rounded,
                                         color: AthirColors.success,
                                         size: 20,
@@ -167,7 +173,7 @@ class SecurityAuditScreen extends StatelessWidget {
                                       Expanded(
                                         child: Text(
                                           AthirStrings.auditTitle(passed[i].id),
-                                          style: const TextStyle(
+                                          style: TextStyle(
                                             fontSize: 14,
                                             fontWeight: FontWeight.w500,
                                             color: AthirColors.textPrimary,
@@ -204,7 +210,12 @@ class SecurityAuditScreen extends StatelessWidget {
                                 context,
                                 pending.map((e) => e.id).toList(),
                               ),
-                      child: Text('أصلح الكل (${pending.length})'),
+                      child: Text(
+                        AthirStrings.tr(
+                          'أصلح الكل (${pending.length})',
+                          'Fix all (${pending.length})',
+                        ),
+                      ),
                     ),
                   ),
               ],
@@ -264,7 +275,11 @@ class _ApplyingFixesScreenState extends State<ApplyingFixesScreen> {
       );
     } else {
       setState(() {
-        _error = widget.controller.errorMessage ?? 'تعذر تطبيق بعض الإصلاحات.';
+        _error = widget.controller.errorMessage ??
+            AthirStrings.tr(
+              'تعذر تطبيق بعض الإصلاحات.',
+              'Failed to apply some fixes.',
+            );
       });
     }
   }
@@ -283,8 +298,11 @@ class _ApplyingFixesScreenState extends State<ApplyingFixesScreen> {
                 const SizedBox(height: 36),
                 const Center(child: AthirLogo(size: 52)),
                 const SizedBox(height: 24),
-                const Text(
-                  'جارٍ تطبيق الإصلاحات',
+                Text(
+                  AthirStrings.tr(
+                    'جارٍ تطبيق الإصلاحات',
+                    'Applying fixes',
+                  ),
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 22,
@@ -293,8 +311,11 @@ class _ApplyingFixesScreenState extends State<ApplyingFixesScreen> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                const Text(
-                  'قد ينقطع الواي فاي لثوانٍ. لا تغلق التطبيق.',
+                Text(
+                  AthirStrings.tr(
+                    'قد ينقطع الواي فاي لثوانٍ. لا تغلق التطبيق.',
+                    'Wi-Fi may disconnect briefly. Keep the app open.',
+                  ),
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 14,
@@ -320,7 +341,7 @@ class _ApplyingFixesScreenState extends State<ApplyingFixesScreen> {
                               Expanded(
                                 child: Text(
                                   _steps[i].label,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     fontSize: 14,
                                     fontWeight: FontWeight.w500,
                                     color: AthirColors.textPrimary,
@@ -350,7 +371,7 @@ class _ApplyingFixesScreenState extends State<ApplyingFixesScreen> {
                     borderColor: AthirColors.dangerBorder,
                     child: Text(
                       _error!,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13,
                         color: AthirColors.danger,
                       ),
@@ -359,7 +380,7 @@ class _ApplyingFixesScreenState extends State<ApplyingFixesScreen> {
                   const Spacer(),
                   FilledButton(
                     onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('العودة'),
+                    child: Text(AthirStrings.tr('العودة', 'Back')),
                   ),
                 ],
               ],
@@ -372,12 +393,12 @@ class _ApplyingFixesScreenState extends State<ApplyingFixesScreen> {
 
   Widget _stepIcon(FixStepStatus status) {
     return switch (status) {
-      FixStepStatus.done => const Icon(
+      FixStepStatus.done => Icon(
           Icons.check_circle_rounded,
           color: AthirColors.success,
           size: 20,
         ),
-      FixStepStatus.running => const SizedBox(
+      FixStepStatus.running => SizedBox(
           width: 18,
           height: 18,
           child: CircularProgressIndicator(
@@ -385,12 +406,12 @@ class _ApplyingFixesScreenState extends State<ApplyingFixesScreen> {
             color: AthirColors.accent,
           ),
         ),
-      FixStepStatus.failed => const Icon(
+      FixStepStatus.failed => Icon(
           Icons.error_rounded,
           color: AthirColors.danger,
           size: 20,
         ),
-      FixStepStatus.waiting => const Icon(
+      FixStepStatus.waiting => Icon(
           Icons.radio_button_unchecked_rounded,
           color: AthirColors.textMuted,
           size: 20,
@@ -400,10 +421,10 @@ class _ApplyingFixesScreenState extends State<ApplyingFixesScreen> {
 
   String _stepStatusText(FixStepStatus status) {
     return switch (status) {
-      FixStepStatus.done => 'تم',
-      FixStepStatus.running => 'جارٍ…',
-      FixStepStatus.failed => 'فشل',
-      FixStepStatus.waiting => 'بالانتظار',
+      FixStepStatus.done => AthirStrings.tr('تم', 'Done'),
+      FixStepStatus.running => AthirStrings.tr('جارٍ…', 'Running…'),
+      FixStepStatus.failed => AthirStrings.tr('فشل', 'Failed'),
+      FixStepStatus.waiting => AthirStrings.tr('بالانتظار', 'Waiting'),
     };
   }
 
@@ -435,9 +456,12 @@ class FixResultScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final count = appliedFixes.length;
-    final title = count == 1
-        ? 'تم إصلاح التحذير'
-        : (count == 2 ? 'تم إصلاح التحذيرين' : 'تم إصلاح $count تحذيرات');
+    final title = AthirStrings.tr(
+      count == 1
+          ? 'تم إصلاح التحذير'
+          : (count == 2 ? 'تم إصلاح التحذيرين' : 'تم إصلاح $count تحذيرات'),
+      count == 1 ? '1 issue fixed' : '$count issues fixed',
+    );
 
     return Scaffold(
       body: SafeArea(
@@ -451,11 +475,11 @@ class FixResultScreen extends StatelessWidget {
                 child: Container(
                   width: 64,
                   height: 64,
-                  decoration: const BoxDecoration(
+                  decoration: BoxDecoration(
                     color: AthirColors.successSoft,
                     shape: BoxShape.circle,
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.check_rounded,
                     color: AthirColors.success,
                     size: 34,
@@ -466,7 +490,7 @@ class FixResultScreen extends StatelessWidget {
               Text(
                 title,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 24,
                   fontWeight: FontWeight.w700,
                   color: AthirColors.textPrimary,
@@ -480,8 +504,8 @@ class FixResultScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.baseline,
                   textBaseline: TextBaseline.alphabetic,
                   children: [
-                    const Text(
-                      'الدرجة الآن',
+                    Text(
+                      AthirStrings.tr('الدرجة الآن', 'Score now'),
                       style: TextStyle(
                         fontSize: 14,
                         color: AthirColors.textMuted,
@@ -506,8 +530,11 @@ class FixResultScreen extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      '(كانت $beforeScore)',
-                      style: const TextStyle(
+                      AthirStrings.tr(
+                        '(كانت $beforeScore)',
+                        '(was $beforeScore)',
+                      ),
+                      style: TextStyle(
                         fontSize: 13,
                         color: AthirColors.textMuted,
                       ),
@@ -532,7 +559,7 @@ class FixResultScreen extends StatelessWidget {
                             Expanded(
                               child: Text(
                                 AthirStrings.auditResultLabel(appliedFixes[i]),
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w500,
                                   color: AthirColors.textPrimary,
@@ -556,7 +583,7 @@ class FixResultScreen extends StatelessWidget {
               FilledButton(
                 onPressed: () =>
                     Navigator.of(context).popUntil((route) => route.isFirst),
-                child: const Text('تم'),
+                child: Text(AthirStrings.tr('تم', 'Done')),
               ),
               const SizedBox(height: 10),
               OutlinedButton.icon(
@@ -566,7 +593,9 @@ class FixResultScreen extends StatelessWidget {
                   ),
                 ),
                 icon: const Icon(Icons.qr_code_2_rounded, size: 18),
-                label: const Text('شارك الواي فاي بـ QR'),
+                label: Text(
+                  AthirStrings.tr('شارك الواي فاي بـ QR', 'Share Wi-Fi QR'),
+                ),
               ),
             ],
           ),

@@ -95,8 +95,8 @@ class _DevicesTabState extends State<DevicesTab> {
         children: [
           Row(
             children: [
-              const Text(
-                'الأجهزة',
+              Text(
+                AthirStrings.tr('الأجهزة', 'Devices'),
                 style: TextStyle(
                   fontSize: 24,
                   fontWeight: FontWeight.w700,
@@ -104,6 +104,20 @@ class _DevicesTabState extends State<DevicesTab> {
                 ),
               ),
               const Spacer(),
+              IconButton(
+                tooltip: AthirStrings.tr('سجل الأجهزة', 'Device history'),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => DeviceHistoryScreen(controller: c),
+                  ),
+                ),
+                icon: Icon(
+                  Icons.history_rounded,
+                  size: 22,
+                  color: AthirColors.textMuted,
+                ),
+              ),
+              const SizedBox(width: 4),
               OutlinedButton.icon(
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
@@ -116,7 +130,12 @@ class _DevicesTabState extends State<DevicesTab> {
                 ),
                 icon: const Icon(Icons.block_rounded, size: 16),
                 label: Text(
-                  blockedCount > 0 ? 'المحظورة ($blockedCount)' : 'المحظورة',
+                  blockedCount > 0
+                      ? AthirStrings.tr(
+                          'المحظورة ($blockedCount)',
+                          'Blocked ($blockedCount)',
+                        )
+                      : AthirStrings.tr('المحظورة', 'Blocked'),
                   style: const TextStyle(fontSize: 13),
                 ),
               ),
@@ -128,13 +147,16 @@ class _DevicesTabState extends State<DevicesTab> {
           TextField(
             controller: _searchController,
             onChanged: (_) => setState(() {}),
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               prefixIcon: Icon(
                 Icons.search_rounded,
                 size: 20,
                 color: AthirColors.textMuted,
               ),
-              hintText: 'ابحث بالاسم أو MAC أو IP',
+              hintText: AthirStrings.tr(
+                'ابحث بالاسم أو MAC أو IP',
+                'Search by name, MAC, or IP',
+              ),
             ),
           ),
           const SizedBox(height: 12),
@@ -145,25 +167,28 @@ class _DevicesTabState extends State<DevicesTab> {
             child: Row(
               children: [
                 _FilterChip(
-                  label: 'الكل ${active.length}',
+                  label: AthirStrings.tr(
+                    'الكل ${active.length}',
+                    'All ${active.length}',
+                  ),
                   selected: _filter == _DeviceFilter.all,
                   onTap: () => setState(() => _filter = _DeviceFilter.all),
                 ),
                 const SizedBox(width: 8),
                 _FilterChip(
-                  label: '5 جيجا',
+                  label: AthirStrings.tr('5 جيجا', '5 GHz'),
                   selected: _filter == _DeviceFilter.wifi5,
                   onTap: () => setState(() => _filter = _DeviceFilter.wifi5),
                 ),
                 const SizedBox(width: 8),
                 _FilterChip(
-                  label: '2.4 جيجا',
+                  label: AthirStrings.tr('2.4 جيجا', '2.4 GHz'),
                   selected: _filter == _DeviceFilter.wifi24,
                   onTap: () => setState(() => _filter = _DeviceFilter.wifi24),
                 ),
                 const SizedBox(width: 8),
                 _FilterChip(
-                  label: 'سلكي',
+                  label: AthirStrings.tr('سلكي', 'Wired'),
                   selected: _filter == _DeviceFilter.wired,
                   onTap: () => setState(() => _filter = _DeviceFilter.wired),
                 ),
@@ -175,7 +200,7 @@ class _DevicesTabState extends State<DevicesTab> {
           if (newOnes.isNotEmpty) ...[
             const SizedBox(height: 20),
             AthirSectionHeader(
-              title: 'جديد',
+              title: AthirStrings.tr('جديد', 'New'),
               count: newOnes.length,
               badgeColor: AthirColors.warning,
             ),
@@ -197,7 +222,7 @@ class _DevicesTabState extends State<DevicesTab> {
                             color: AthirColors.warningSoft,
                             borderRadius: BorderRadius.circular(10),
                           ),
-                          child: const Icon(
+                          child: Icon(
                             Icons.device_unknown_rounded,
                             color: AthirColors.warning,
                             size: 20,
@@ -210,7 +235,7 @@ class _DevicesTabState extends State<DevicesTab> {
                             children: [
                               Text(
                                 c.displayNameForDevice(device),
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w600,
                                   color: AthirColors.textPrimary,
@@ -218,8 +243,8 @@ class _DevicesTabState extends State<DevicesTab> {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                '${AthirStrings.connectionTypeLabel(device.connectionType)}${device.isRandomizedMac ? ' · MAC عشوائي' : ' · ${device.ip}'}',
-                                style: const TextStyle(
+                                '${AthirStrings.connectionTypeLabel(device.connectionType)}${device.isRandomizedMac ? AthirStrings.tr(' · MAC عشوائي', ' · Random MAC') : ' · ${device.ip}'}',
+                                style: TextStyle(
                                   fontSize: 12,
                                   color: AthirColors.textMuted,
                                 ),
@@ -227,7 +252,7 @@ class _DevicesTabState extends State<DevicesTab> {
                             ],
                           ),
                         ),
-                        const Icon(
+                        Icon(
                           Icons.chevron_right_rounded,
                           color: AthirColors.textMuted,
                         ),
@@ -243,12 +268,12 @@ class _DevicesTabState extends State<DevicesTab> {
                               style: OutlinedButton.styleFrom(
                                 minimumSize: const Size(0, 38),
                                 foregroundColor: AthirColors.danger,
-                                side: const BorderSide(
+                                side: BorderSide(
                                   color: AthirColors.dangerBorder,
                                 ),
                                 backgroundColor: AthirColors.dangerBg,
                               ),
-                              child: const Text('احظر'),
+                              child: Text(AthirStrings.tr('احظر', 'Block')),
                             ),
                           ),
                           const SizedBox(width: 10),
@@ -259,9 +284,9 @@ class _DevicesTabState extends State<DevicesTab> {
                             style: OutlinedButton.styleFrom(
                               minimumSize: const Size(0, 38),
                               foregroundColor: AthirColors.accent,
-                              side: const BorderSide(color: AthirColors.accent),
+                              side: BorderSide(color: AthirColors.accent),
                             ),
-                            child: const Text('أعرفه'),
+                            child: Text(AthirStrings.tr('أعرفه', 'Trust')),
                           ),
                         ),
                       ],
@@ -276,18 +301,24 @@ class _DevicesTabState extends State<DevicesTab> {
           // Connected devices section
           const SizedBox(height: 20),
           AthirSectionHeader(
-            title: 'متصلة الآن',
+            title: AthirStrings.tr('متصلة الآن', 'Connected now'),
             count: knownOnes.length,
             badgeColor: AthirColors.accent,
           ),
           const SizedBox(height: 10),
           if (knownOnes.isEmpty)
-            const AthirCard(
-              padding: EdgeInsets.all(20),
+            AthirCard(
+              padding: const EdgeInsets.all(20),
               child: Center(
                 child: Text(
-                  'لا توجد أجهزة مطابقة للبحث.',
-                  style: TextStyle(fontSize: 13, color: AthirColors.textMuted),
+                  AthirStrings.tr(
+                    'لا توجد أجهزة مطابقة للبحث.',
+                    'No devices match your search.',
+                  ),
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: AthirColors.textMuted,
+                  ),
                 ),
               ),
             )
@@ -394,7 +425,7 @@ class _DeviceRow extends StatelessWidget {
                     displayName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w600,
                       color: AthirColors.textPrimary,
@@ -403,7 +434,7 @@ class _DeviceRow extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     '${AthirStrings.connectionTypeLabel(device.connectionType)} · ${device.ip}',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       color: AthirColors.textMuted,
                     ),
@@ -411,7 +442,7 @@ class _DeviceRow extends StatelessWidget {
                 ],
               ),
             ),
-            const Icon(
+            Icon(
               Icons.chevron_right_rounded,
               color: AthirColors.textMuted,
               size: 20,
@@ -461,7 +492,14 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
     );
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('تم حفظ اسم الجهاز واعتماده.')),
+      SnackBar(
+        content: Text(
+          AthirStrings.tr(
+            'تم حفظ اسم الجهاز واعتماده.',
+            'Device name saved and trusted.',
+          ),
+        ),
+      ),
     );
     Navigator.of(context).pop();
   }
@@ -478,14 +516,14 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const AthirBackBar(parentLabel: 'الأجهزة'),
+            AthirBackBar(parentLabel: AthirStrings.tr('الأجهزة', 'Devices')),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
                 children: [
                   Text(
                     c.displayNameForDevice(d),
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 24,
                       fontWeight: FontWeight.w700,
                       color: AthirColors.textPrimary,
@@ -493,16 +531,19 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    AthirStrings.relativeTimeArabic(firstSeen),
-                    style: const TextStyle(
+                    AthirStrings.relativeTime(firstSeen),
+                    style: TextStyle(
                       fontSize: 13,
                       color: AthirColors.textMuted,
                     ),
                   ),
                   const SizedBox(height: 20),
 
-                  const Text(
-                    'اسم الجهاز (يُحفظ في التطبيق فقط)',
+                  Text(
+                    AthirStrings.tr(
+                      'اسم الجهاز (يُحفظ في التطبيق فقط)',
+                      'Nickname (stored on this device only)',
+                    ),
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w500,
@@ -512,8 +553,8 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
                   const SizedBox(height: 8),
                   TextField(
                     controller: _nameController,
-                    decoration: const InputDecoration(
-                      hintText: 'أضف اسماً',
+                    decoration: InputDecoration(
+                      hintText: AthirStrings.tr('أضف اسماً', 'Add a name'),
                     ),
                   ),
                   const SizedBox(height: 18),
@@ -523,27 +564,27 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
                     child: Column(
                       children: [
                         _DetailRow(
-                          label: 'الشبكة',
+                          label: AthirStrings.tr('الشبكة', 'Network'),
                           value: AthirStrings.connectionTypeLabel(d.connectionType),
                         ),
                         const Divider(height: 1),
                         _DetailRow(
-                          label: 'عنوان IP',
+                          label: AthirStrings.tr('عنوان IP', 'IP address'),
                           value: d.ip,
                           isMono: true,
                         ),
                         const Divider(height: 1),
                         _DetailRow(
-                          label: 'عنوان MAC',
+                          label: AthirStrings.tr('عنوان MAC', 'MAC address'),
                           value: d.mac,
                           isMono: true,
                         ),
                         const Divider(height: 1),
                         _DetailRow(
-                          label: 'نوع MAC',
+                          label: AthirStrings.tr('نوع MAC', 'MAC type'),
                           value: d.isRandomizedMac
-                              ? 'عشوائي (Random)'
-                              : 'ثابت (Hardware)',
+                              ? AthirStrings.tr('عشوائي (Random)', 'Randomized')
+                              : AthirStrings.tr('ثابت (Hardware)', 'Hardware'),
                         ),
                       ],
                     ),
@@ -551,9 +592,9 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
 
                   if (d.isRandomizedMac) ...[
                     const SizedBox(height: 12),
-                    const AthirCard(
+                    AthirCard(
                       color: AthirColors.surfaceElevated,
-                      padding: EdgeInsets.all(14),
+                      padding: const EdgeInsets.all(14),
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -562,10 +603,13 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
                             size: 18,
                             color: AthirColors.textMuted,
                           ),
-                          SizedBox(width: 10),
+                          const SizedBox(width: 10),
                           Expanded(
                             child: Text(
-                              'الهواتف الحديثة تستخدم MAC عشوائي للخصوصية، فقد يكون جهازاً تعرفه.',
+                              AthirStrings.tr(
+                                'الهواتف الحديثة تستخدم MAC عشوائي للخصوصية، فقد يكون جهازاً تعرفه.',
+                                'Modern phones use a random MAC for privacy, so this may be a device you know.',
+                              ),
                               style: TextStyle(
                                 fontSize: 12,
                                 color: AthirColors.textMuted,
@@ -589,7 +633,12 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
                 children: [
                   FilledButton(
                     onPressed: _saveNameAndTrust,
-                    child: const Text('هذا جهازي · احفظ الاسم'),
+                    child: Text(
+                      AthirStrings.tr(
+                        'هذا جهازي · احفظ الاسم',
+                        'My device · Save name',
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 10),
                   if (!isWired)
@@ -606,16 +655,21 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
                         minimumSize: const Size.fromHeight(48),
                         foregroundColor: AthirColors.danger,
                         backgroundColor: AthirColors.dangerBg,
-                        side: const BorderSide(color: AthirColors.dangerBorder),
+                        side: BorderSide(color: AthirColors.dangerBorder),
                       ),
-                      child: const Text('احظر الجهاز'),
+                      child: Text(
+                        AthirStrings.tr('احظر الجهاز', 'Block device'),
+                      ),
                     )
                   else
-                    const Center(
+                    Center(
                       child: Padding(
-                        padding: EdgeInsets.only(top: 4),
+                        padding: const EdgeInsets.only(top: 4),
                         child: Text(
-                          'الأجهزة السلكية لا تُحظر عبر فلتر الواي فاي.',
+                          AthirStrings.tr(
+                            'الأجهزة السلكية لا تُحظر عبر فلتر الواي فاي.',
+                            'Wired devices cannot be blocked via Wi-Fi MAC filter.',
+                          ),
                           style: TextStyle(
                             fontSize: 12,
                             color: AthirColors.textMuted,
@@ -652,7 +706,7 @@ class _DetailRow extends StatelessWidget {
         children: [
           Text(
             label,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 13,
               color: AthirColors.textMuted,
             ),
@@ -664,7 +718,7 @@ class _DetailRow extends StatelessWidget {
               value,
               style: isMono
                   ? AthirTheme.mono(size: 13, weight: FontWeight.w500)
-                  : const TextStyle(
+                  : TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
                       color: AthirColors.textPrimary,
@@ -708,14 +762,22 @@ class _BlockConfirmScreenState extends State<BlockConfirmScreen> {
 
     if (ok) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تم حظر الجهاز من الواي فاي.')),
+        SnackBar(
+          content: Text(
+            AthirStrings.tr(
+              'تم حظر الجهاز من الواي فاي.',
+              'Device blocked from Wi-Fi.',
+            ),
+          ),
+        ),
       );
       Navigator.of(context).popUntil((route) => route.isFirst);
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            widget.controller.errorMessage ?? 'تعذر حظر الجهاز.',
+            widget.controller.errorMessage ??
+                AthirStrings.tr('تعذر حظر الجهاز.', 'Failed to block device.'),
           ),
         ),
       );
@@ -731,15 +793,15 @@ class _BlockConfirmScreenState extends State<BlockConfirmScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const AthirBackBar(parentLabel: 'الأجهزة'),
+            AthirBackBar(parentLabel: AthirStrings.tr('الأجهزة', 'Devices')),
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.all(20),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Text(
-                      'حظر هذا الجهاز؟',
+                    Text(
+                      AthirStrings.tr('حظر هذا الجهاز؟', 'Block this device?'),
                       style: TextStyle(
                         fontSize: 24,
                         fontWeight: FontWeight.w700,
@@ -754,7 +816,7 @@ class _BlockConfirmScreenState extends State<BlockConfirmScreen> {
                         children: [
                           Text(
                             name,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w600,
                               color: AthirColors.textPrimary,
@@ -775,16 +837,22 @@ class _BlockConfirmScreenState extends State<BlockConfirmScreen> {
                       ),
                     ),
                     const SizedBox(height: 20),
-                    const Text(
-                      '• سيفقد الجهاز الاتصال بالواي فاي فوراً.',
+                    Text(
+                      AthirStrings.tr(
+                        '• سيفقد الجهاز الاتصال بالواي فاي فوراً.',
+                        '• The device will lose Wi-Fi access immediately.',
+                      ),
                       style: TextStyle(
                         fontSize: 14,
                         color: AthirColors.textMuted,
                         height: 1.7,
                       ),
                     ),
-                    const Text(
-                      '• تقدر ترفع الحظر في أي وقت من قائمة المحظورة.',
+                    Text(
+                      AthirStrings.tr(
+                        '• تقدر ترفع الحظر في أي وقت من قائمة المحظورة.',
+                        '• You can unblock it anytime from the Blocked list.',
+                      ),
                       style: TextStyle(
                         fontSize: 14,
                         color: AthirColors.textMuted,
@@ -807,13 +875,15 @@ class _BlockConfirmScreenState extends State<BlockConfirmScreen> {
                                 color: Colors.white,
                               ),
                             )
-                          : const Text('احظر الجهاز'),
+                          : Text(
+                              AthirStrings.tr('احظر الجهاز', 'Block device'),
+                            ),
                     ),
                     const SizedBox(height: 10),
                     OutlinedButton(
                       onPressed:
                           _submitting ? null : () => Navigator.of(context).pop(),
-                      child: const Text('إلغاء'),
+                      child: Text(AthirStrings.tr('إلغاء', 'Cancel')),
                     ),
                   ],
                 ),
@@ -844,7 +914,7 @@ class BlockedListScreen extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const AthirBackBar(parentLabel: 'الأجهزة'),
+                AthirBackBar(parentLabel: AthirStrings.tr('الأجهزة', 'Devices')),
                 Expanded(
                   child: ListView(
                     padding: const EdgeInsets.symmetric(
@@ -852,8 +922,8 @@ class BlockedListScreen extends StatelessWidget {
                       vertical: 8,
                     ),
                     children: [
-                      const Text(
-                        'الأجهزة المحظورة',
+                      Text(
+                        AthirStrings.tr('الأجهزة المحظورة', 'Blocked devices'),
                         style: TextStyle(
                           fontSize: 24,
                           fontWeight: FontWeight.w700,
@@ -861,8 +931,11 @@ class BlockedListScreen extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 4),
-                      const Text(
-                        'هذه الأجهزة لا تستطيع الاتصال بالواي فاي.',
+                      Text(
+                        AthirStrings.tr(
+                          'هذه الأجهزة لا تستطيع الاتصال بالواي فاي.',
+                          'These devices cannot connect to Wi-Fi.',
+                        ),
                         style: TextStyle(
                           fontSize: 14,
                           color: AthirColors.textMuted,
@@ -870,11 +943,14 @@ class BlockedListScreen extends StatelessWidget {
                       ),
                       const SizedBox(height: 20),
                       if (entries.isEmpty)
-                        const AthirCard(
-                          padding: EdgeInsets.all(24),
+                        AthirCard(
+                          padding: const EdgeInsets.all(24),
                           child: Center(
                             child: Text(
-                              'لا توجد أجهزة محظورة حالياً.',
+                              AthirStrings.tr(
+                                'لا توجد أجهزة محظورة حالياً.',
+                                'No blocked devices right now.',
+                              ),
                               style: TextStyle(
                                 fontSize: 14,
                                 color: AthirColors.textMuted,
@@ -905,7 +981,7 @@ class BlockedListScreen extends StatelessWidget {
                                               controller.displayNameForBlockedMac(
                                                 entries[i],
                                               ),
-                                              style: const TextStyle(
+                                              style: TextStyle(
                                                 fontSize: 14,
                                                 fontWeight: FontWeight.w600,
                                                 color: AthirColors.textPrimary,
@@ -940,10 +1016,16 @@ class BlockedListScreen extends StatelessWidget {
                                                   SnackBar(
                                                     content: Text(
                                                       ok
-                                                          ? 'تم رفع الحظر عن الجهاز.'
+                                                          ? AthirStrings.tr(
+                                                              'تم رفع الحظر عن الجهاز.',
+                                                              'Device unblocked.',
+                                                            )
                                                           : (controller
                                                                   .errorMessage ??
-                                                              'تعذر رفع الحظر.'),
+                                                              AthirStrings.tr(
+                                                                'تعذر رفع الحظر.',
+                                                                'Failed to unblock.',
+                                                              )),
                                                     ),
                                                   ),
                                                 );
@@ -954,7 +1036,12 @@ class BlockedListScreen extends StatelessWidget {
                                             horizontal: 12,
                                           ),
                                         ),
-                                        child: const Text('رفع الحظر'),
+                                        child: Text(
+                                          AthirStrings.tr(
+                                            'رفع الحظر',
+                                            'Unblock',
+                                          ),
+                                        ),
                                       ),
                                     ],
                                   ),
@@ -969,11 +1056,11 @@ class BlockedListScreen extends StatelessWidget {
                             final firstMeta = controller.metaStore
                                 .getBlockedMeta(entries.first);
                             final timeHint = firstMeta != null
-                                ? '${AthirStrings.relativeTimeArabic(firstMeta.blockedAt, isBlocked: true)}. '
+                                ? '${AthirStrings.relativeTime(firstMeta.blockedAt, isBlocked: true)}. '
                                 : '';
                             return Text(
-                              '$timeHintلو ظهر اسم تعرفه، ارفع الحظر عنه.',
-                              style: const TextStyle(
+                              '$timeHint${AthirStrings.tr('لو ظهر اسم تعرفه، ارفع الحظر عنه.', 'If you recognize a device, unblock it.')}',
+                              style: TextStyle(
                                 fontSize: 12,
                                 color: AthirColors.textMuted,
                               ),
@@ -981,6 +1068,169 @@ class BlockedListScreen extends StatelessWidget {
                           },
                         ),
                       ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Device History screen showing previously seen devices (offline) sorted by last seen.
+class DeviceHistoryScreen extends StatelessWidget {
+  const DeviceHistoryScreen({super.key, required this.controller});
+
+  final RouterController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final activeMacs =
+            controller.activeDevices.map((d) => d.mac.toUpperCase()).toSet();
+        final pastDevices =
+            controller.metaStore.getHistorySorted(excludeMacs: activeMacs);
+
+        return Scaffold(
+          body: SafeArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AthirBackBar(
+                  parentLabel: AthirStrings.tr('الأجهزة', 'Devices'),
+                  trailing: pastDevices.isEmpty
+                      ? null
+                      : TextButton(
+                          onPressed: controller.clearDeviceHistory,
+                          child: Text(
+                            AthirStrings.tr('مسح السجل', 'Clear'),
+                            style: TextStyle(color: AthirColors.danger),
+                          ),
+                        ),
+                ),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 8,
+                    ),
+                    children: [
+                      Text(
+                        AthirStrings.tr('سجل الأجهزة', 'Device history'),
+                        style: TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w700,
+                          color: AthirColors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        AthirStrings.tr(
+                          'الأجهزة التي اتصلت سابقاً وغير متصلة الآن.',
+                          'Previously connected devices that are currently offline.',
+                        ),
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: AthirColors.textMuted,
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      if (pastDevices.isEmpty)
+                        AthirCard(
+                          padding: const EdgeInsets.all(24),
+                          child: Center(
+                            child: Text(
+                              AthirStrings.tr(
+                                'لا توجد أجهزة سابقة مسجّلة حتى الآن.',
+                                'No offline history recorded yet.',
+                              ),
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: AthirColors.textMuted,
+                              ),
+                            ),
+                          ),
+                        )
+                      else
+                        AthirCard(
+                          padding: EdgeInsets.zero,
+                          child: Column(
+                            children: [
+                              for (var i = 0; i < pastDevices.length; i++) ...[
+                                if (i > 0) const Divider(height: 1),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 14,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        width: 38,
+                                        height: 38,
+                                        decoration: BoxDecoration(
+                                          color: AthirColors.surfaceElevated,
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                        ),
+                                        child: Icon(
+                                          Icons.history_rounded,
+                                          size: 19,
+                                          color: AthirColors.textMuted,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              controller.displayNameForHistory(
+                                                pastDevices[i],
+                                              ),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w600,
+                                                color: AthirColors.textPrimary,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              '${AthirStrings.connectionTypeLabel(pastDevices[i].lastConnectionType)} · ${AthirStrings.relativeTime(pastDevices[i].lastSeenAt)}',
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color: AthirColors.textMuted,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Directionality(
+                                              textDirection: TextDirection.ltr,
+                                              child: Text(
+                                                pastDevices[i].mac,
+                                                style: AthirTheme.mono(
+                                                  size: 11,
+                                                  color: AthirColors.textMuted,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
                     ],
                   ),
                 ),

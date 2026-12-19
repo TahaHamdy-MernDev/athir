@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../router/router_models.dart';
 import '../../state/router_controller.dart';
@@ -76,7 +77,14 @@ class _ShareQrScreenState extends State<ShareQrScreen> {
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر مشاركة صورة الرمز.')),
+        SnackBar(
+          content: Text(
+            AthirStrings.tr(
+              'تعذر مشاركة صورة الرمز.',
+              'Failed to share QR image.',
+            ),
+          ),
+        ),
       );
     } finally {
       if (mounted) setState(() => _sharing = false);
@@ -103,8 +111,13 @@ class _ShareQrScreenState extends State<ShareQrScreen> {
 
     if (textToCopy.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('كلمة السر غير متاحة من الراوتر حالياً.'),
+        SnackBar(
+          content: Text(
+            AthirStrings.tr(
+              'كلمة السر غير متاحة من الراوتر حالياً.',
+              'Password is not available from the router right now.',
+            ),
+          ),
         ),
       );
       return;
@@ -112,7 +125,9 @@ class _ShareQrScreenState extends State<ShareQrScreen> {
     await Clipboard.setData(ClipboardData(text: textToCopy));
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('تم نسخ كلمة السر.')),
+      SnackBar(
+        content: Text(AthirStrings.tr('تم نسخ كلمة السر.', 'Password copied.')),
+      ),
     );
   }
 
@@ -120,15 +135,18 @@ class _ShareQrScreenState extends State<ShareQrScreen> {
   Widget build(BuildContext context) {
     final snap = widget.controller.snapshot;
     if (snap == null) {
-      return const Scaffold(
+      return Scaffold(
         body: SafeArea(
           child: Column(
             children: [
-              AthirBackBar(parentLabel: 'الواي فاي'),
+              AthirBackBar(parentLabel: AthirStrings.tr('الواي فاي', 'Wi-Fi')),
               Expanded(
                 child: Center(
                   child: Text(
-                    'غير متصل بالراوتر حالياً.',
+                    AthirStrings.tr(
+                      'غير متصل بالراوتر حالياً.',
+                      'Not connected to the router.',
+                    ),
                     style: TextStyle(color: AthirColors.textMuted),
                   ),
                 ),
@@ -150,8 +168,14 @@ class _ShareQrScreenState extends State<ShareQrScreen> {
     final dualQrSize = ((screenWidth - 116) / 2).clamp(132.0, 168.0);
 
     final shareCaption = showDual
-        ? 'شبكات الواي فاي: ${snap.band5.ssid} / ${snap.band24.ssid}'
-        : 'شبكة الواي فاي: ${singleCfg.ssid}';
+        ? AthirStrings.tr(
+            'شبكات الواي فاي: ${snap.band5.ssid} / ${snap.band24.ssid}',
+            'Wi-Fi networks: ${snap.band5.ssid} / ${snap.band24.ssid}',
+          )
+        : AthirStrings.tr(
+            'شبكة الواي فاي: ${singleCfg.ssid}',
+            'Wi-Fi network: ${singleCfg.ssid}',
+          );
 
     final missingPassword = showDual
         ? ((snap.band5.wpaKey ?? '').isEmpty &&
@@ -163,14 +187,14 @@ class _ShareQrScreenState extends State<ShareQrScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const AthirBackBar(parentLabel: 'الواي فاي'),
+            AthirBackBar(parentLabel: AthirStrings.tr('الواي فاي', 'Wi-Fi')),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
-                    'شارك الواي فاي',
+                  Text(
+                    AthirStrings.tr('شارك الواي فاي', 'Share Wi-Fi'),
                     style: TextStyle(
                       fontSize: 24,
                       fontWeight: FontWeight.w700,
@@ -178,8 +202,11 @@ class _ShareQrScreenState extends State<ShareQrScreen> {
                     ),
                   ),
                   const SizedBox(height: 4),
-                  const Text(
-                    'وجّه كاميرا الهاتف الآخر نحو الرمز.',
+                  Text(
+                    AthirStrings.tr(
+                      'وجّه كاميرا الهاتف الآخر نحو الرمز.',
+                      'Point another phone camera at the QR code.',
+                    ),
                     style: TextStyle(
                       fontSize: 14,
                       color: AthirColors.textMuted,
@@ -218,14 +245,18 @@ class _ShareQrScreenState extends State<ShareQrScreen> {
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     _QrTile(
-                                      bandLabel: '5 جيجا',
+                                      bandLabel:
+                                          AthirStrings.tr('5 جيجا', '5 GHz'),
                                       ssid: snap.band5.ssid,
                                       payload: _buildPayload(snap.band5),
                                       size: dualQrSize,
                                     ),
                                     const SizedBox(width: 14),
                                     _QrTile(
-                                      bandLabel: '2.4 جيجا',
+                                      bandLabel: AthirStrings.tr(
+                                        '2.4 جيجا',
+                                        '2.4 GHz',
+                                      ),
                                       ssid: snap.band24.ssid,
                                       payload: _buildPayload(snap.band24),
                                       size: dualQrSize,
@@ -265,8 +296,11 @@ class _ShareQrScreenState extends State<ShareQrScreen> {
                                     if (_scope == WifiBandScope.all &&
                                         unified) ...[
                                       const SizedBox(height: 4),
-                                      const Text(
-                                        'موحّدة · 2.4 و 5 جيجا',
+                                      Text(
+                                        AthirStrings.tr(
+                                          'موحّدة · 2.4 و 5 جيجا',
+                                          'Unified · 2.4 & 5 GHz',
+                                        ),
                                         style: TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w600,
@@ -280,8 +314,11 @@ class _ShareQrScreenState extends State<ShareQrScreen> {
                       ),
                       if (missingPassword) ...[
                         const SizedBox(height: 14),
-                        const Text(
-                          'ملاحظة: لم يُرجع الراوتر كلمة السر الحالية، تأكد من إضافتها من شاشة الواي فاي إن لزم الأمر.',
+                        Text(
+                          AthirStrings.tr(
+                            'ملاحظة: لم يُرجع الراوتر كلمة السر الحالية، تأكد من إضافتها من شاشة الواي فاي إن لزم الأمر.',
+                            'Note: router did not return the current password. Update it in Wi-Fi settings if needed.',
+                          ),
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 12,
@@ -305,13 +342,15 @@ class _ShareQrScreenState extends State<ShareQrScreen> {
                     onPressed:
                         _sharing ? null : () => _shareQrImage(shareCaption),
                     icon: const Icon(Icons.share_rounded, size: 18),
-                    label: const Text('شارك الرمز'),
+                    label: Text(AthirStrings.tr('شارك الرمز', 'Share QR')),
                   ),
                   const SizedBox(height: 10),
                   OutlinedButton.icon(
                     onPressed: () => _copyPassword(snap),
                     icon: const Icon(Icons.copy_rounded, size: 18),
-                    label: const Text('انسخ كلمة السر'),
+                    label: Text(
+                      AthirStrings.tr('انسخ كلمة السر', 'Copy password'),
+                    ),
                   ),
                 ],
               ),
@@ -343,7 +382,7 @@ class _QrTile extends StatelessWidget {
       children: [
         Text(
           bandLabel,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w700,
             color: AthirColors.accent,

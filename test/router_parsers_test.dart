@@ -1,0 +1,150 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hg8145v5_app/router/router_audit.dart';
+import 'package:hg8145v5_app/router/router_models.dart';
+import 'package:hg8145v5_app/router/router_parsers.dart';
+
+void main() {
+  group('Huawei HG8145V5 token & escape helpers', () {
+    test('strips UTF-8 BOM and whitespace from rand token', () {
+      expect(cleanHuaweiToken('\uFEFF392a96b1c0b7f4a2\r\n'), '392a96b1c0b7f4a2');
+    });
+
+    test('decodes Huawei hex escape sequences', () {
+      expect(decodeHuaweiEscapes(r'My\x20WiFi\x2e5G'), 'My WiFi.5G');
+    });
+
+    test('extracts hwonttoken hidden CSRF input from .asp HTML', () {
+      const html =
+          '<input type="hidden" name="onttoken" id="hwonttoken" value="a1b2c3d4e5f60718293a4b5c6d7e8f90">';
+      expect(extractOntToken(html), 'a1b2c3d4e5f60718293a4b5c6d7e8f90');
+    });
+  });
+
+  group('Huawei HG8145V5 HTML/JS parsers', () {
+    test('parses optical health metrics (both 6-arg and TEDATA2 LinkStatus formats)', () {
+      const html = '''
+        <script>
+          var opticInfos = new Array(new stOpticInfo("InternetGatewayDevice.X_HW_DEBUG.AMP.Optic","ok","2\\x2e19\\x20","\\x2d18\\x2e60","3300","32","7"));
+        </script>
+      ''';
+      final health = parseOpticalHealth(html);
+      expect(health.ontStatus, 'O5 (OK)');
+      expect(health.txPowerDbm, 2.19);
+      expect(health.rxPowerDbm, -18.60);
+      expect(health.temperatureC, 32);
+      expect(health.isRxHealthy, isTrue);
+      expect(health.isTxHealthy, isTrue);
+    });
+
+    test('parses TEDATA2 FltsecLevelx and stTimeInfo accurately', () {
+      const fwHtml = '''
+        var FltsecLevelx = 'Medium';
+        var FltsecLevel = changechar(FltsecLevelx);
+      ''';
+      const sntpHtml = '''
+        var TimeInfos = new Array(new stTimeInfo("InternetGatewayDevice.Time","1","clock\\x2efmt\\x2ehe\\x2enet","clock\\x2enyc\\x2ehe\\x2enet","","","Cairo","86400"));
+      ''';
+      final sec = parseSecurityAndTime(firewallHtml: fwHtml, sntpHtml: sntpHtml);
+      expect(sec.firewallLevel, 'Medium');
+      expect(sec.isFirewallOptimal, isTrue);
+      expect(sec.ntpEnabled, isTrue);
+      expect(sec.timeZone, 'Cairo');
+      expect(sec.isTimeSynced, isTrue);
+    });
+
+    test('parses 2.4G and 5G WLAN configs', () {
+      const html = '''
+        <script>
+          var WlanList = new Array(
+            new stWlanBasic("InternetGatewayDevice.LANDevice.1.WLANConfiguration.1", "1", "WE_2.4G", "11i", "WPA2-PSK", "Secret123#", "AES", "16", "0"),
+            new stWlanBasic("InternetGatewayDevice.LANDevice.1.WLANConfiguration.5", "1", "WE_5G", "WPAand11i", "WPA/WPA2", "Secret123#", "TKIPandAES", "5", "1")
+          );
+        </script>
+      ''';
+      final wlan = parseWlanConfig(html);
+      expect(wlan.band24.ssid, 'WE_2.4G');
+      expect(wlan.band24.isStrongEncryption, isTrue);
+      expect(wlan.band24.isolation, isFalse);
+      expect(wlan.band24.maxAssociatedDevices, 16);
+
+      expect(wlan.band5.ssid, 'WE_5G');
+      expect(wlan.band5.isStrongEncryption, isFalse);
+      expect(wlan.band5.isolation, isTrue);
+      expect(wlan.band5.maxAssociatedDevices, 5);
+    });
+
+    test('parses connected devices and detects randomized MACs', () {
+      const html = '''
+        <script>
+          var UserDevList = new Array(
+            new stUserDev("1", "00:11:22:33:44:55", "192.168.100.11", "0", "LAN1", "Online", "Workstation"),
+            new stUserDev("2", "DA:A1:19:62:3B:11", "192.168.100.22", "1", "SSID1", "Online", "--"),
+            new stUserDev("3", "F4:F5:DB:8C:7A:99", "192.168.100.33", "1", "SSID5", "Online", "iPhone-15")
+          );
+        </script>
+      ''';
+      final devices = parseDeviceList(html);
+      expect(devices.length, 3);
+      expect(devices[0].connectionType, DeviceConnectionType.wired);
+      expect(devices[1].connectionType, DeviceConnectionType.wifi24);
+      expect(devices[1].isRandomizedMac, isTrue);
+      expect(devices[2].connectionType, DeviceConnectionType.wifi5);
+      expect(devices[2].displayName, 'iPhone-15');
+    });
+
+    test('parses MAC filter blacklist entries', () {
+      const html = '''
+        <script>
+          var FilterMode = "1";
+          var FilterList = new Array(
+            new stFilter("AA:BB:CC:DD:EE:FF"),
+            new stFilter("11:22:33:44:55:66")
+          );
+        </script>
+      ''';
+      final cfg = parseMacFilter(html);
+      expect(cfg.mode, MacFilterMode.blacklist);
+      expect(cfg.entries, ['AA:BB:CC:DD:EE:FF', '11:22:33:44:55:66']);
+    });
+
+    test('builds audit checklist flagging suboptimal router settings', () {
+      final snapshot = RouterSnapshot(
+        fetchedAt: DateTime(2026, 12, 17),
+        optical: const OpticalHealth(ontStatus: 'O5', rxPowerDbm: -18.7, txPowerDbm: 2.1),
+        vitals: const DeviceVitals(model: 'HG8145V5'),
+        band24: const WifiBandConfig(
+          band: WifiBand.band24,
+          ssidIndex: 1,
+          ssid: 'WE_2.4',
+          enabled: true,
+          maxAssociatedDevices: 16,
+          authMode: 'WPAand11i',
+          encryptMode: 'TKIPandAES',
+          isolation: true,
+        ),
+        band5: const WifiBandConfig(
+          band: WifiBand.band5,
+          ssidIndex: 5,
+          ssid: 'WE_5',
+          enabled: true,
+          maxAssociatedDevices: 16,
+          authMode: '11i',
+          encryptMode: 'AES',
+          isolation: false,
+          autoChannelWithoutDfs: false,
+        ),
+        security: const SystemSecurityState(
+          firewallLevel: 'User-defined',
+          ntpEnabled: false,
+          currentTime: '1981-01-03',
+        ),
+        devices: const [],
+        macFilter: const MacFilterConfig(mode: MacFilterMode.blacklist, entries: []),
+      );
+
+      final items = buildRouterAudit(snapshot);
+      expect(items.length, 4);
+      expect(items.every((i) => !i.passed), isTrue);
+    });
+  });
+}

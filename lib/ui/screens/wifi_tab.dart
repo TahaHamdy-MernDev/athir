@@ -1,12 +1,16 @@
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/app_strings.dart';
+import '../../core/l10n/router_error_text.dart';
 import '../../core/theme/app_theme.dart';
+import '../../router/router_errors.dart';
 import '../../router/router_models.dart';
 import '../../state/router_controller.dart';
 import '../widgets/brand_widgets.dart';
+import 'error_report_screen.dart';
 import 'share_qr_screen.dart';
 
 /// Screen 11 · Wi-Fi Settings (شبكة الواي فاي) — with All/5G/2.4G tabs & password generator.
@@ -25,37 +29,34 @@ class _WifiTabState extends State<WifiTab> {
   static const _digits = '23456789';
   static const _allChars = '$_upper$_lower$_digits';
 
-  WifiBandScope _scope = WifiBandScope.all;
+  WifiBandScope _scope = WifiBandScope.band24;
   bool _obscurePassword = true;
   bool _isolation = false;
   bool _hideSsid = false;
-  int _maxDevices = 16;
+  int _maxDevices = 5;
+  int _initialMaxDevices = 5;
 
   final TextEditingController _ssidController = TextEditingController();
   final TextEditingController _passController = TextEditingController();
   String _syncedKey = '';
+  String _initialPass = '';
+  String? _stepStatus;
 
   void _syncFromSnapshot(RouterSnapshot snap) {
-    final key = '${_scope.name}_${snap.fetchedAt.millisecondsSinceEpoch}';
+    final effectiveScope =
+        _scope == WifiBandScope.band5 ? WifiBandScope.band5 : WifiBandScope.band24;
+    final key = '${effectiveScope.name}_${snap.fetchedAt.millisecondsSinceEpoch}';
     if (_syncedKey == key) return;
     _syncedKey = key;
 
-    if (_scope == WifiBandScope.all) {
-      final sameSsid = snap.band5.ssid == snap.band24.ssid;
-      final samePass = (snap.band5.wpaKey ?? '') == (snap.band24.wpaKey ?? '');
-      _ssidController.text = sameSsid ? snap.band5.ssid : '';
-      _passController.text = samePass ? (snap.band5.wpaKey ?? '') : '';
-      _isolation = snap.band5.isolation && snap.band24.isolation;
-      _hideSsid = !snap.band5.broadcastEnabled && !snap.band24.broadcastEnabled;
-      _maxDevices = snap.band5.maxAssociatedDevices.clamp(1, 32);
-    } else {
-      final cfg = _scope == WifiBandScope.band5 ? snap.band5 : snap.band24;
-      _ssidController.text = cfg.ssid;
-      _passController.text = cfg.wpaKey ?? '';
-      _isolation = cfg.isolation;
-      _hideSsid = !cfg.broadcastEnabled;
-      _maxDevices = cfg.maxAssociatedDevices.clamp(1, 32);
-    }
+    final cfg = effectiveScope == WifiBandScope.band5 ? snap.band5 : snap.band24;
+    _ssidController.text = cfg.ssid;
+    _passController.text = cfg.wpaKey ?? '';
+    _initialPass = _passController.text;
+    _isolation = cfg.isolation;
+    _hideSsid = !cfg.broadcastEnabled;
+    _maxDevices = cfg.maxAssociatedDevices.clamp(1, 32);
+    _initialMaxDevices = _maxDevices;
   }
 
   @override
@@ -108,28 +109,96 @@ class _WifiTabState extends State<WifiTab> {
     );
   }
 
+  String? _validateSsid(String ssid) {
+    if (ssid.isEmpty) {
+      return AthirStrings.tr('أدخل اسم الشبكة أولاً.', 'Enter network name first.');
+    }
+    if (!RegExp(r'^[\x20-\x7E]+$').hasMatch(ssid)) {
+      return AthirStrings.tr(
+        'اسم الشبكة يجب أن يحتوي على حروف إنجليزية وأرقام ورموز بسيطة فقط (بدون عربي).',
+        'Network name must use ASCII characters only (no Arabic).',
+      );
+    }
+    if (utf8.encode(ssid).length > 32) {
+      return AthirStrings.tr(
+        'اسم الشبكة يجب ألا يتجاوز 32 بايت.',
+        'Network name must be 32 bytes or fewer.',
+      );
+    }
+    return null;
+  }
+
+  String? _validatePassword(String pass) {
+    if (pass.isEmpty) return null;
+    final isHex64 = RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(pass);
+    if (isHex64) return null;
+    if (pass.length < 8 || pass.length > 63) {
+      return AthirStrings.tr(
+        'كلمة السر يجب أن تكون بين 8 و 63 حرفاً (أو 64 حرف hex).',
+        'Password must be 8–63 characters (or 64 hex characters).',
+      );
+    }
+    if (!RegExp(r'^[\x20-\x7E]+$').hasMatch(pass)) {
+      return AthirStrings.tr(
+        'كلمة السر يجب أن تحتوي على حروف إنجليزية وأرقام ورموز قياسية فقط.',
+        'Password must use printable ASCII characters only.',
+      );
+    }
+    return null;
+  }
+
   Future<void> _save() async {
     final ssid = _ssidController.text.trim();
     final pass = _passController.text;
 
-    if (_scope != WifiBandScope.all && ssid.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            AthirStrings.tr('أدخل اسم الشبكة أولاً.', 'Enter network name first.'),
-          ),
-        ),
-      );
+    final ssidErr = _validateSsid(ssid);
+    if (ssidErr != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ssidErr)));
       return;
     }
 
-    if (pass.isNotEmpty && pass.length < 8) {
+    final passChanged = pass.isNotEmpty && pass != _initialPass;
+    if (passChanged) {
+      final passErr = _validatePassword(pass);
+      if (passErr != null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(passErr)));
+        return;
+      }
+    }
+
+    final targetBand =
+        _scope == WifiBandScope.band5 ? WifiBand.band5 : WifiBand.band24;
+    final maxChanged = _maxDevices != _initialMaxDevices;
+
+    setState(() => _stepStatus = AthirStrings.tr(
+      'جاري التحقق من جاهزية الراوتر وحفظ الإعدادات…',
+      'Checking router readiness and saving settings…',
+    ));
+
+    final outcome = await widget.controller.updateWifiBand(
+      targetBand,
+      WifiPatch(
+        ssid: ssid,
+        wpaKey: passChanged ? pass : null,
+        isolation: _isolation,
+        broadcastEnabled: !_hideSsid,
+        // Only send maxAssociatedDevices when the user explicitly changed it.
+        maxAssociatedDevices: maxChanged ? _maxDevices : null,
+      ),
+    );
+
+    if (!mounted) return;
+    setState(() => _stepStatus = null);
+
+    if (outcome == WifiSaveOutcome.confirmed) {
+      _initialPass = pass;
+      _initialMaxDevices = _maxDevices;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             AthirStrings.tr(
-              'كلمة السر يجب أن تكون 8 أحرف على الأقل.',
-              'Password must be at least 8 characters.',
+              'تم حفظ إعدادات الواي فاي وتأكيدها من الراوتر.',
+              'Wi-Fi settings saved and verified.',
             ),
           ),
         ),
@@ -137,49 +206,42 @@ class _WifiTabState extends State<WifiTab> {
       return;
     }
 
-    final bool ok;
-    if (_scope == WifiBandScope.all) {
-      ok = await widget.controller.updateWifiBothBands(
-        WifiPatch(
-          ssid: ssid.isNotEmpty ? ssid : null,
-          wpaKey: pass.isNotEmpty ? pass : null,
-          isolation: _isolation,
-          broadcastEnabled: !_hideSsid,
-          maxAssociatedDevices: _maxDevices,
+    if (outcome == WifiSaveOutcome.sentUnverified) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 6),
+          content: Text(
+            AthirStrings.tr(
+              'تم إرسال الإعدادات ولكن انقطع الاتصال قبل التأكد. اتصل بالشبكة وحدّث للتحقق.',
+              'Settings were sent, but connection dropped before verification. Reconnect and refresh to verify.',
+            ),
+          ),
         ),
       );
-    } else {
-      ok = await widget.controller.updateWifiBand(
-        _scope == WifiBandScope.band5 ? WifiBand.band5 : WifiBand.band24,
-        WifiPatch(
-          ssid: ssid,
-          wpaKey: pass.isNotEmpty ? pass : null,
-          isolation: _isolation,
-          broadcastEnabled: !_hideSsid,
-          maxAssociatedDevices: _maxDevices,
-        ),
-      );
+      return;
     }
 
-    if (!mounted) return;
+    final err = widget.controller.lastError;
+    if (err != null && err.isReportableServerError) {
+      await ErrorReportScreen.open(
+        context,
+        error: err,
+        action: 'saveWifi(${_scope.name})',
+        firmwareVersion: widget.controller.snapshot?.vitals.softwareVersion,
+        onRetry: _save,
+      );
+      return;
+    }
+
+    final friendly = err != null ? friendlyErrorFor(err.code, statusCode: err.statusCode) : null;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          ok
-              ? (_scope == WifiBandScope.all
-                  ? AthirStrings.tr(
-                      'تم حفظ الإعدادات للشبكتين (2.4 و 5 جيجا).',
-                      'Saved settings for both 2.4 & 5 GHz bands.',
-                    )
-                  : AthirStrings.tr(
-                      'تم حفظ إعدادات الواي فاي بنجاح.',
-                      'Wi-Fi settings saved.',
-                    ))
-              : (widget.controller.errorMessage ??
-                  AthirStrings.tr(
-                    'تعذر حفظ إعدادات الواي فاي.',
-                    'Failed to save Wi-Fi settings.',
-                  )),
+          friendly?.title ??
+              AthirStrings.tr(
+                'تعذر حفظ إعدادات الواي فاي.',
+                'Failed to save Wi-Fi settings.',
+              ),
         ),
       ),
     );
@@ -223,6 +285,7 @@ class _WifiTabState extends State<WifiTab> {
 
                       AthirBandScopeToggle(
                         scope: _scope,
+                        showAll: false,
                         onChanged: (v) {
                           setState(() {
                             _scope = v;
@@ -513,6 +576,21 @@ class _WifiTabState extends State<WifiTab> {
                       const Spacer(),
                       const SizedBox(height: 22),
 
+                      if (_stepStatus != null) ...[
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: Text(
+                            _stepStatus!,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: AthirColors.accent,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ],
+
                       FilledButton(
                         onPressed: c.isBusy ? null : _save,
                         child: c.isBusy
@@ -525,15 +603,10 @@ class _WifiTabState extends State<WifiTab> {
                                 ),
                               )
                             : Text(
-                                isAll
-                                    ? AthirStrings.tr(
-                                        'حفظ للشبكتين',
-                                        'Save both bands',
-                                      )
-                                    : AthirStrings.tr(
-                                        'حفظ التغييرات',
-                                        'Save changes',
-                                      ),
+                                AthirStrings.tr(
+                                  'حفظ التغييرات',
+                                  'Save changes',
+                                ),
                               ),
                       ),
                       const SizedBox(height: 10),

@@ -310,10 +310,12 @@ class AthirBandScopeToggle extends StatelessWidget {
     super.key,
     required this.scope,
     required this.onChanged,
+    this.showAll = true,
   });
 
   final WifiBandScope scope;
   final ValueChanged<WifiBandScope> onChanged;
+  final bool showAll;
 
   @override
   Widget build(BuildContext context) {
@@ -326,13 +328,14 @@ class AthirBandScopeToggle extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Expanded(
-            child: _SegmentItem(
-              label: AthirStrings.tr('الكل', 'All'),
-              selected: scope == WifiBandScope.all,
-              onTap: () => onChanged(WifiBandScope.all),
+          if (showAll)
+            Expanded(
+              child: _SegmentItem(
+                label: AthirStrings.tr('الكل', 'All'),
+                selected: scope == WifiBandScope.all,
+                onTap: () => onChanged(WifiBandScope.all),
+              ),
             ),
-          ),
           Expanded(
             child: _SegmentItem(
               label: AthirStrings.tr('5 جيجا', '5 GHz'),

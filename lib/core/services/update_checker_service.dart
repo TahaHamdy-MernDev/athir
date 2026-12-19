@@ -19,7 +19,7 @@ class AppUpdateInfo {
 
 /// Lightweight, zero-dependency GitHub Releases checker (user-triggered only).
 class UpdateCheckerService {
-  static const String currentVersion = '1.1.1';
+  static const String currentVersion = '1.1.2';
   static const String _apiUrl =
       'https://api.github.com/repos/TahaHamdy-MernDev/athir/releases/latest';
 

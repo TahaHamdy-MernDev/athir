@@ -2,6 +2,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/app_strings.dart';
+import '../../core/l10n/router_error_text.dart';
+import 'error_report_screen.dart';
 import '../../core/services/update_checker_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../state/router_controller.dart';
@@ -20,16 +22,31 @@ class SettingsTab extends StatelessWidget {
   ) async {
     final ok = await action();
     if (!context.mounted) return;
+    if (ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(successMsg)),
+      );
+      return;
+    }
+    final err = controller.lastError;
+    if (err != null && err.isReportableServerError) {
+      await ErrorReportScreen.open(
+        context,
+        error: err,
+        action: 'updateSetting',
+        firmwareVersion: controller.snapshot?.vitals.softwareVersion,
+      );
+      return;
+    }
+    final friendly = err != null ? friendlyErrorFor(err.code, statusCode: err.statusCode) : null;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          ok
-              ? successMsg
-              : (controller.errorMessage ??
-                  AthirStrings.tr(
-                    'تعذر تحديث الإعداد.',
-                    'Failed to update setting.',
-                  )),
+          friendly?.title ??
+              AthirStrings.tr(
+                'تعذر تحديث الإعداد.',
+                'Failed to update setting.',
+              ),
         ),
       ),
     );
@@ -183,19 +200,38 @@ class SettingsTab extends StatelessWidget {
     if (confirmed != true || !context.mounted) return;
     final ok = await controller.rebootRouter();
     if (!context.mounted) return;
+    if (ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AthirStrings.tr(
+              'تم إرسال أمر إعادة التشغيل — انتظر دقيقة حتى يعود الراوتر للعمل.',
+              'Reboot command sent — wait about a minute for the router to restart.',
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+    final err = controller.lastError;
+    if (err != null && err.isReportableServerError) {
+      await ErrorReportScreen.open(
+        context,
+        error: err,
+        action: 'rebootRouter',
+        firmwareVersion: controller.snapshot?.vitals.softwareVersion,
+      );
+      return;
+    }
+    final friendly = err != null ? friendlyErrorFor(err.code, statusCode: err.statusCode) : null;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          ok
-              ? AthirStrings.tr(
-                  'تم إرسال أمر إعادة التشغيل — انتظر دقيقة حتى يعود الراوتر للعمل.',
-                  'Reboot command sent — wait about a minute for the router to restart.',
-                )
-              : (controller.errorMessage ??
-                  AthirStrings.tr(
-                    'تعذر إعادة تشغيل الراوتر.',
-                    'Failed to reboot router.',
-                  )),
+          friendly?.title ??
+              AthirStrings.tr(
+                'تعذر إعادة تشغيل الراوتر.',
+                'Failed to reboot router.',
+              ),
         ),
       ),
     );

@@ -1,3 +1,4 @@
+import 'router_errors.dart';
 import 'router_models.dart';
 
 /// Strips UTF-8 BOM (`\uFEFF`) and surrounding whitespace.
@@ -254,6 +255,7 @@ DeviceVitals parseDeviceVitals(String html) {
       final broadcastEnabled = entry.length > 4 ? entry[4] != '0' : true;
       final maxDevices =
           (entry.length > 5 ? int.tryParse(entry[5]) : null) ?? 32;
+      final wmmEnabled = entry.length > 6 ? entry[6] == '1' : true;
       final beaconType = entry.length > 7 ? entry[7] : '11i';
       // Real HG8145V5 stWlan indices:
       // [12]=WPAEncryptionModes, [14]=IEEE11iEncryptionModes, [16]=WPAand11iEncryptionModes
@@ -279,6 +281,7 @@ DeviceVitals parseDeviceVitals(String html) {
         encryptMode: encryptMode,
         isolation: isolation,
         broadcastEnabled: broadcastEnabled,
+        wmmEnabled: wmmEnabled,
       );
 
       if (is5G) {
@@ -319,6 +322,13 @@ DeviceVitals parseDeviceVitals(String html) {
         band24 = parsed;
       }
     }
+  } else {
+    throw const RouterException(
+      RouterErrorCode.parseError,
+      'Failed to parse WLAN configuration: no stWlan or stWlanBasic entries found.',
+      endpoint: '/html/amp/wlanbasic/WlanBasic.asp',
+      action: 'parseWlanConfig',
+    );
   }
 
   final pskEntries = extractConstructorCalls(html, 'stPreSharedKey');
@@ -335,7 +345,29 @@ DeviceVitals parseDeviceVitals(String html) {
     }
   }
 
+  // Extract Wi-Fi radio standard (e.g. "11bgn", "11ac") from stWlanWifi.
+  final wifiEntries = extractConstructorCalls(html, 'stWlanWifi');
+  for (final e in wifiEntries) {
+    if (e.length < 5) continue;
+    final domain = e[0];
+    final is5G = domain.contains('.5') || domain.endsWith('.5');
+    final std = e[4].trim();
+    if (std.isNotEmpty && std.startsWith('11')) {
+      if (is5G) {
+        band5 = band5.copyWith(standard: std);
+      } else {
+        band24 = band24.copyWith(standard: std);
+      }
+    }
+  }
+
   return (band24: band24, band5: band5);
+}
+
+/// Returns true when `/html/amp/common/getSsidProcFlag.asp` reports the router
+/// is currently synchronizing Wi-Fi configuration.
+bool isWifiBusyFlag(String rawBody) {
+  return rawBody.trim() == '1';
 }
 
 /// Parses 5GHz channel / DFS mode from `WlanBasic.asp` and `wlanadvance_com_api.asp`.

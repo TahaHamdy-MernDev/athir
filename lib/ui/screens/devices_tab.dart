@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/app_strings.dart';
+import '../../core/l10n/router_error_text.dart';
+import 'error_report_screen.dart';
 import '../../core/theme/app_theme.dart';
 import '../../router/router_models.dart';
 import '../../state/router_controller.dart';
@@ -142,6 +144,32 @@ class _DevicesTabState extends State<DevicesTab> {
             ],
           ),
           const SizedBox(height: 14),
+          if (c.snapshot?.isSectionStale('devices') == true) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: AthirColors.warning.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AthirColors.warning.withValues(alpha: 0.4)),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.info_outline_rounded, size: 18, color: AthirColors.warning),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      AthirStrings.tr(
+                        'تعذر تحديث قائمة الأجهزة — يتم عرض آخر قائمة محفوظة. اسحب للتحديث.',
+                        'Could not refresh devices — showing last saved list. Pull to refresh.',
+                      ),
+                      style: TextStyle(fontSize: 12, color: AthirColors.textPrimary),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
 
           // Search box
           TextField(
@@ -773,10 +801,21 @@ class _BlockConfirmScreenState extends State<BlockConfirmScreen> {
       );
       Navigator.of(context).popUntil((route) => route.isFirst);
     } else {
+      final err = widget.controller.lastError;
+      if (err != null && err.isReportableServerError) {
+        await ErrorReportScreen.open(
+          context,
+          error: err,
+          action: 'blockMac',
+          firmwareVersion: widget.controller.snapshot?.vitals.softwareVersion,
+        );
+        return;
+      }
+      final friendly = err != null ? friendlyErrorFor(err.code, statusCode: err.statusCode) : null;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            widget.controller.errorMessage ??
+            friendly?.title ??
                 AthirStrings.tr('تعذر حظر الجهاز.', 'Failed to block device.'),
           ),
         ),
@@ -1011,21 +1050,50 @@ class BlockedListScreen extends StatelessWidget {
                                                   block: false,
                                                 );
                                                 if (!context.mounted) return;
+                                                if (ok) {
+                                                  ScaffoldMessenger.of(context)
+                                                      .showSnackBar(
+                                                    SnackBar(
+                                                      content: Text(
+                                                        AthirStrings.tr(
+                                                          'تم رفع الحظر عن الجهاز.',
+                                                          'Device unblocked.',
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  );
+                                                  return;
+                                                }
+                                                final err = controller.lastError;
+                                                if (err != null &&
+                                                    err.isReportableServerError) {
+                                                  await ErrorReportScreen.open(
+                                                    context,
+                                                    error: err,
+                                                    action: 'unblockMac',
+                                                    firmwareVersion: controller
+                                                        .snapshot
+                                                        ?.vitals
+                                                        .softwareVersion,
+                                                  );
+                                                  return;
+                                                }
+                                                final friendly = err != null
+                                                    ? friendlyErrorFor(
+                                                        err.code,
+                                                        statusCode:
+                                                            err.statusCode,
+                                                      )
+                                                    : null;
                                                 ScaffoldMessenger.of(context)
                                                     .showSnackBar(
                                                   SnackBar(
                                                     content: Text(
-                                                      ok
-                                                          ? AthirStrings.tr(
-                                                              'تم رفع الحظر عن الجهاز.',
-                                                              'Device unblocked.',
-                                                            )
-                                                          : (controller
-                                                                  .errorMessage ??
-                                                              AthirStrings.tr(
-                                                                'تعذر رفع الحظر.',
-                                                                'Failed to unblock.',
-                                                              )),
+                                                      friendly?.title ??
+                                                          AthirStrings.tr(
+                                                            'تعذر رفع الحظر.',
+                                                            'Failed to unblock.',
+                                                          ),
                                                     ),
                                                   ),
                                                 );

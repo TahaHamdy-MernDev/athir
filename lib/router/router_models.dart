@@ -78,6 +78,8 @@ class WifiBandConfig {
     required this.encryptMode,
     required this.isolation,
     this.broadcastEnabled = true,
+    this.wmmEnabled = true,
+    this.standard = '',
     this.wpaKey,
     this.channel = 'Auto',
     this.autoChannelWithoutDfs = false,
@@ -92,6 +94,8 @@ class WifiBandConfig {
   final String encryptMode;
   final bool isolation;
   final bool broadcastEnabled;
+  final bool wmmEnabled;
+  final String standard;
   final String? wpaKey;
   final String channel;
   final bool autoChannelWithoutDfs;
@@ -115,6 +119,8 @@ class WifiBandConfig {
     String? encryptMode,
     bool? isolation,
     bool? broadcastEnabled,
+    bool? wmmEnabled,
+    String? standard,
     String? wpaKey,
     String? channel,
     bool? autoChannelWithoutDfs,
@@ -129,6 +135,8 @@ class WifiBandConfig {
       encryptMode: encryptMode ?? this.encryptMode,
       isolation: isolation ?? this.isolation,
       broadcastEnabled: broadcastEnabled ?? this.broadcastEnabled,
+      wmmEnabled: wmmEnabled ?? this.wmmEnabled,
+      standard: standard ?? this.standard,
       wpaKey: wpaKey ?? this.wpaKey,
       channel: channel ?? this.channel,
       autoChannelWithoutDfs:
@@ -250,6 +258,7 @@ class RouterSnapshot {
     required this.security,
     required this.devices,
     required this.macFilter,
+    this.staleSections = const <String>{},
   });
 
   final DateTime fetchedAt;
@@ -260,6 +269,9 @@ class RouterSnapshot {
   final SystemSecurityState security;
   final List<ConnectedDevice> devices;
   final MacFilterConfig macFilter;
+  final Set<String> staleSections;
+
+  bool isSectionStale(String section) => staleSections.contains(section);
 
   RouterSnapshot copyWith({
     DateTime? fetchedAt,
@@ -270,6 +282,7 @@ class RouterSnapshot {
     SystemSecurityState? security,
     List<ConnectedDevice>? devices,
     MacFilterConfig? macFilter,
+    Set<String>? staleSections,
   }) {
     return RouterSnapshot(
       fetchedAt: fetchedAt ?? this.fetchedAt,
@@ -280,6 +293,7 @@ class RouterSnapshot {
       security: security ?? this.security,
       devices: devices ?? this.devices,
       macFilter: macFilter ?? this.macFilter,
+      staleSections: staleSections ?? this.staleSections,
     );
   }
 }

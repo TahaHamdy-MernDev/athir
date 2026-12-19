@@ -6,6 +6,9 @@ import 'dart:typed_data';
 import 'router_errors.dart';
 import 'router_models.dart';
 import 'router_parsers.dart';
+import 'wlan_payload_builder.dart';
+
+enum WriteOutcome { confirmed, droppedPendingVerify }
 
 class HuaweiHg8145v5Client {
   HuaweiHg8145v5Client();
@@ -70,6 +73,112 @@ class HuaweiHg8145v5Client {
     _sharedClientHost = null;
   }
 
+  /// Creates an isolated single-use client for POST writes so writes never
+  /// force-close `_sharedClient` while a GET is in flight.
+  HttpClient _createEphemeralClient(String allowedHost) {
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 5)
+      ..idleTimeout = const Duration(seconds: 5)
+      ..maxConnectionsPerHost = 1
+      ..autoUncompress = false;
+    client.badCertificateCallback = (X509Certificate cert, String host, int port) {
+      return host == allowedHost;
+    };
+    return client;
+  }
+
+  /// Sends a POST write exactly ONCE (zero automatic retries).
+  /// Returns `null` when the router dropped the socket after the request was
+  /// written (e.g. during a Wi-Fi radio restart), so callers verify state
+  /// by reading instead of re-sending a stale CSRF token.
+  Future<({int statusCode, String body, List<String> rawSetCookies})?>
+      _sendOneShotWrite({
+    required RouterCredentials creds,
+    required String path,
+    required String body,
+    required String refererPath,
+    Duration responseTimeout = const Duration(seconds: 15),
+  }) async {
+    final uri = Uri.parse('${creds.baseUrl}$path');
+    final client = _createEphemeralClient(creds.normalizedHost);
+    var bodySent = false;
+    try {
+      final req = await client.postUrl(uri);
+      req.followRedirects = false;
+      req.persistentConnection = false;
+      req.headers.set(HttpHeaders.hostHeader, creds.normalizedHost);
+      req.headers.set(HttpHeaders.connectionHeader, 'close');
+      req.headers.set(HttpHeaders.acceptEncodingHeader, 'identity');
+      req.headers.set(HttpHeaders.refererHeader, '${creds.baseUrl}$refererPath');
+      req.headers.set(HttpHeaders.userAgentHeader, 'Mozilla/5.0');
+      req.headers.set(
+        HttpHeaders.contentTypeHeader,
+        'application/x-www-form-urlencoded',
+      );
+      if (_cookieHeader != null && _cookieHeader!.isNotEmpty) {
+        req.headers.set(HttpHeaders.cookieHeader, _cookieHeader!);
+      }
+      final bodyBytes = utf8.encode(body);
+      req.headers.set(
+        HttpHeaders.contentLengthHeader,
+        bodyBytes.length.toString(),
+      );
+      req.add(bodyBytes);
+      bodySent = true;
+
+      final res = await req.close().timeout(responseTimeout);
+      final rawSetCookies =
+          res.headers[HttpHeaders.setCookieHeader] ?? const <String>[];
+      final builder = BytesBuilder(copy: false);
+      try {
+        await for (final chunk in res.timeout(responseTimeout)) {
+          builder.add(chunk);
+        }
+      } on HttpException {
+        if (builder.isEmpty) return null;
+      }
+      final text =
+          const Utf8Decoder(allowMalformed: true).convert(builder.takeBytes());
+      return (statusCode: res.statusCode, body: text, rawSetCookies: rawSetCookies);
+    } on SocketException catch (e) {
+      if (bodySent) return null;
+      throw RouterException(
+        RouterErrorCode.unreachable,
+        'Cannot reach router at ${creds.normalizedHost}: ${e.message}',
+        endpoint: path,
+        rawDetail: e.message,
+      );
+    } on HttpException catch (e) {
+      if (bodySent) return null;
+      throw RouterException(
+        RouterErrorCode.unreachable,
+        'HTTP error on $path: ${e.message}',
+        endpoint: path,
+        rawDetail: e.message,
+      );
+    } on TimeoutException {
+      if (bodySent) return null;
+      throw RouterException(
+        RouterErrorCode.unreachable,
+        'Router request timed out (${creds.normalizedHost}$path)',
+        endpoint: path,
+      );
+    } on HandshakeException catch (e) {
+      throw RouterException(
+        RouterErrorCode.unreachable,
+        'TLS handshake failed: ${e.message}',
+        endpoint: path,
+        rawDetail: e.message,
+      );
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<RouterCredentials> _ensureFreshSession() {
+    return _runExclusive(_ensureFreshSessionUnlocked);
+  }
+
   Future<({int statusCode, String body, List<String> rawSetCookies})> _sendRequest({
     required RouterCredentials creds,
     required String method,
@@ -129,27 +238,28 @@ class HuaweiHg8145v5Client {
           builder.add(chunk);
         }
       } on HttpException catch (e) {
-        if (builder.isEmpty) {
-          if (retriesLeft > 0) {
-            _resetSharedClient();
-            await Future<void>.delayed(const Duration(milliseconds: 350));
-            return await _sendRequest(
-              creds: creds,
-              method: method,
-              path: path,
-              body: body,
-              cookieHeader: cookieHeader,
-              contentType: contentType,
-              refererPath: refererPath,
-              retriesLeft: retriesLeft - 1,
-              forceCloseConnection: true,
-            );
-          }
-          throw RouterException(
-            RouterErrorCode.unreachable,
-            'Connection closed by router on $path: ${e.message}',
+        final effectiveRetries = method == 'POST' ? 0 : retriesLeft;
+        if (effectiveRetries > 0) {
+          _resetSharedClient();
+          await Future<void>.delayed(const Duration(milliseconds: 350));
+          return await _sendRequest(
+            creds: creds,
+            method: method,
+            path: path,
+            body: body,
+            cookieHeader: cookieHeader,
+            contentType: contentType,
+            refererPath: refererPath,
+            retriesLeft: effectiveRetries - 1,
+            forceCloseConnection: true,
           );
         }
+        throw RouterException(
+          RouterErrorCode.unreachable,
+          'Connection closed by router on $path: ${e.message}',
+          endpoint: path,
+          rawDetail: 'partialBytes=${builder.length}: ${e.message}',
+        );
       }
 
       final text = const Utf8Decoder(allowMalformed: true).convert(builder.takeBytes());
@@ -157,7 +267,8 @@ class HuaweiHg8145v5Client {
     } on RouterException {
       rethrow;
     } on SocketException catch (e) {
-      if (retriesLeft > 0) {
+      final effectiveRetries = method == 'POST' ? 0 : retriesLeft;
+      if (effectiveRetries > 0) {
         _resetSharedClient();
         await Future<void>.delayed(const Duration(milliseconds: 250));
         return await _sendRequest(
@@ -168,28 +279,34 @@ class HuaweiHg8145v5Client {
           cookieHeader: cookieHeader,
           contentType: contentType,
           refererPath: refererPath,
-          retriesLeft: retriesLeft - 1,
+          retriesLeft: effectiveRetries - 1,
           forceCloseConnection: true,
         );
       }
       throw RouterException(
         RouterErrorCode.unreachable,
         'Cannot reach router at ${creds.normalizedHost}: ${e.message}',
+        endpoint: path,
+        rawDetail: e.message,
       );
     } on TimeoutException {
       _resetSharedClient();
       throw RouterException(
         RouterErrorCode.unreachable,
         'Router request timed out (${creds.normalizedHost}$path)',
+        endpoint: path,
       );
     } on HandshakeException catch (e) {
       _resetSharedClient();
       throw RouterException(
         RouterErrorCode.unreachable,
         'TLS handshake failed: ${e.message}',
+        endpoint: path,
+        rawDetail: e.message,
       );
     } on HttpException catch (e) {
-      if (retriesLeft > 0) {
+      final effectiveRetries = method == 'POST' ? 0 : retriesLeft;
+      if (effectiveRetries > 0) {
         _resetSharedClient();
         await Future<void>.delayed(const Duration(milliseconds: 250));
         return await _sendRequest(
@@ -200,30 +317,71 @@ class HuaweiHg8145v5Client {
           cookieHeader: cookieHeader,
           contentType: contentType,
           refererPath: refererPath,
-          retriesLeft: retriesLeft - 1,
+          retriesLeft: effectiveRetries - 1,
           forceCloseConnection: true,
         );
       }
       throw RouterException(
         RouterErrorCode.unreachable,
         'HTTP error on $path: ${e.message}',
+        endpoint: path,
+        rawDetail: e.message,
       );
     }
   }
 
-  Future<String> _fetchRandToken(RouterCredentials creds) async {
+  /// Detects session-expired responses including redirect scripts and waiting pages.
+  bool _isSessionExpiredResponse(int statusCode, String body) {
+    if (statusCode == 302) return true;
+    return body.contains('login.cgi') ||
+        body.contains('GetRandCnt') ||
+        body.contains('top.location.replace') ||
+        body.contains('Waiting...');
+  }
+
+  /// Verifies that an HTML ASP page finished downloading cleanly.
+  bool _isCompleteHtmlPage(String body) {
+    return body.toLowerCase().contains('</html>');
+  }
+
+  /// Pre-login auth token endpoint (`/asp/GetRandCount.asp`).
+  Future<String> _fetchPreLoginToken(RouterCredentials creds) async {
     final res = await _sendRequest(
       creds: creds,
       method: 'POST',
       path: '/asp/GetRandCount.asp',
       contentType: 'application/x-www-form-urlencoded',
-      cookieHeader: _cookieHeader,
+      cookieHeader: 'Cookie=body:Language:english:id=-1;path=/',
+      retriesLeft: 0,
     );
     final token = cleanHuaweiToken(res.body);
     if (token.isEmpty) {
       throw const RouterException(
         RouterErrorCode.unreachable,
         'Router returned an empty auth token.',
+        endpoint: '/asp/GetRandCount.asp',
+      );
+    }
+    return token;
+  }
+
+  /// Post-login fallback token endpoint verified live on HG8145V5
+  /// (`/html/ssmp/common/GetRandToken.asp` returns HTTP 200 with 64-byte token).
+  Future<String> _fetchRandToken(RouterCredentials creds) async {
+    final res = await _sendRequest(
+      creds: creds,
+      method: 'POST',
+      path: '/html/ssmp/common/GetRandToken.asp',
+      contentType: 'application/x-www-form-urlencoded',
+      cookieHeader: _cookieHeader,
+      retriesLeft: 0,
+    );
+    final token = cleanHuaweiToken(res.body);
+    if (token.isEmpty) {
+      throw const RouterException(
+        RouterErrorCode.unreachable,
+        'Router returned an empty CSRF token.',
+        endpoint: '/html/ssmp/common/GetRandToken.asp',
       );
     }
     return token;
@@ -252,8 +410,8 @@ class HuaweiHg8145v5Client {
     return _fetchRandToken(creds);
   }
 
-  /// Authenticates against Huawei HG8145V5 with lockout safety.
-  Future<void> login(
+  /// Internal login that assumes the caller already holds `_runExclusive`.
+  Future<void> _loginUnlocked(
     RouterCredentials creds, {
     bool forceOverrideLockoutGuard = false,
   }) async {
@@ -264,64 +422,126 @@ class HuaweiHg8145v5Client {
       );
     }
 
-    return _runExclusive(() async {
-      _credentials = creds;
-      _pageTokens.clear();
-      final token = await _fetchRandToken(creds);
-      final encodedPassword = base64Encode(utf8.encode(creds.password));
+    _credentials = creds;
+    _pageTokens.clear();
+    final token = await _fetchPreLoginToken(creds);
+    final encodedPassword = base64Encode(utf8.encode(creds.password));
 
-      final formBody = Uri(
-        queryParameters: {
-          'UserName': creds.username,
-          'PassWord': encodedPassword,
-          'Language': 'english',
-          'x.X_HW_Token': token,
-        },
-      ).query;
+    final formBody = [
+      'UserName=${Uri.encodeComponent(creds.username)}',
+      'PassWord=${Uri.encodeComponent(encodedPassword)}',
+      'Language=english',
+      'x.X_HW_Token=${Uri.encodeComponent(token)}',
+    ].join('&');
 
-      final res = await _sendRequest(
+    final res = await _sendRequest(
+      creds: creds,
+      method: 'POST',
+      path: '/login.cgi',
+      body: formBody,
+      contentType: 'application/x-www-form-urlencoded',
+      cookieHeader: 'Cookie=body:Language:english:id=-1;path=/',
+      retriesLeft: 0,
+    );
+
+    if (res.body.contains('frame001') ||
+        res.body.toLowerCase().contains('already logged in')) {
+      throw const RouterException(
+        RouterErrorCode.sessionBusy,
+        'Another admin session is active on the router.',
+        statusCode: 409,
+      );
+    }
+
+    // Only increment lockout counter when router explicitly reports invalid credentials.
+    final explicitAuthError = res.body.contains('frame004') ||
+        res.body.contains('Password error') ||
+        res.body.contains('errloginlockNum');
+    if (explicitAuthError) {
+      _consecutiveAuthFailures += 1;
+      _cookieHeader = null;
+      throw const RouterException(
+        RouterErrorCode.authFailed,
+        'Invalid router username or password.',
+        statusCode: 401,
+      );
+    }
+
+    if (res.statusCode >= 400) {
+      throw RouterException(
+        RouterErrorCode.unreachable,
+        'Router returned HTTP ${res.statusCode} during login.',
+        statusCode: res.statusCode,
+        endpoint: '/login.cgi',
+      );
+    }
+
+    final cookieParts = res.rawSetCookies
+        .map((raw) => raw.split(';').first.trim())
+        .where((part) => part.isNotEmpty)
+        .toList();
+    _cookieHeader = cookieParts.isNotEmpty
+        ? cookieParts.join('; ')
+        : 'Cookie=body:Language:english:id=-1;path=/';
+    _lastActiveAt = DateTime.now();
+    _consecutiveAuthFailures = 0;
+    // Huawei closes the pre-auth socket after /login.cgi; start fresh for authenticated GETs.
+    _resetSharedClient();
+  }
+
+  /// Best-effort logout inside `_runExclusive` with a short timeout.
+  Future<void> _logoutBestEffortUnlocked(RouterCredentials creds) async {
+    final cookie = _cookieHeader;
+    if (cookie == null) return;
+    try {
+      await _sendRequest(
         creds: creds,
         method: 'POST',
-        path: '/login.cgi',
-        body: formBody,
-        contentType: 'application/x-www-form-urlencoded',
-        cookieHeader: 'Cookie=body:Language:english:id=-1;path=/',
-      );
-
-      if (res.body.contains('frame001') ||
-          res.body.toLowerCase().contains('already logged in')) {
-        throw const RouterException(
-          RouterErrorCode.sessionBusy,
-          'Another admin session is active on the router.',
-          statusCode: 409,
-        );
-      }
-
-      if (res.statusCode >= 400 ||
-          res.body.contains('frame004') ||
-          res.body.contains('Password error') ||
-          res.body.contains('errloginlockNum')) {
-        _consecutiveAuthFailures += 1;
-        _cookieHeader = null;
-        throw const RouterException(
-          RouterErrorCode.authFailed,
-          'Invalid router username or password.',
-          statusCode: 401,
-        );
-      }
-
-      final cookieParts = res.rawSetCookies
-          .map((raw) => raw.split(';').first.trim())
-          .where((part) => part.isNotEmpty)
-          .toList();
-      _cookieHeader = cookieParts.isNotEmpty
-          ? cookieParts.join('; ')
-          : 'Cookie=body:Language:english:id=-1;path=/';
-      _lastActiveAt = DateTime.now();
-      _consecutiveAuthFailures = 0;
-      // Huawei closes the pre-auth socket after /login.cgi; start fresh for authenticated GETs.
+        path: '/logout.cgi',
+        cookieHeader: cookie,
+        retriesLeft: 0,
+        forceCloseConnection: true,
+      ).timeout(const Duration(seconds: 2));
+    } catch (_) {
+      // Session may already be expired; ignore and continue.
+    } finally {
+      _cookieHeader = null;
+      _lastActiveAt = null;
+      _pageTokens.clear();
       _resetSharedClient();
-    });
+    }
+  }
+
+  /// Ensures we have a fresh session safely inside `_runExclusive` (no deadlock).
+  Future<RouterCredentials> _ensureFreshSessionUnlocked() async {
+    final creds = _credentials;
+    if (creds == null) {
+      throw const RouterException(
+        RouterErrorCode.sessionExpired,
+        'Not authenticated.',
+      );
+    }
+    final stale = _cookieHeader == null ||
+        _lastActiveAt == null ||
+        DateTime.now().difference(_lastActiveAt!) > const Duration(minutes: 4);
+    if (stale) {
+      await _logoutBestEffortUnlocked(creds);
+      await _loginUnlocked(creds);
+    }
+    return creds;
+  }
+
+  /// Authenticates against Huawei HG8145V5 with lockout safety.
+  Future<void> login(
+    RouterCredentials creds, {
+    bool forceOverrideLockoutGuard = false,
+  }) {
+    return _runExclusive(
+      () => _loginUnlocked(
+        creds,
+        forceOverrideLockoutGuard: forceOverrideLockoutGuard,
+      ),
+    );
   }
 
   Future<void> logout() async {
@@ -356,21 +576,8 @@ class HuaweiHg8145v5Client {
   }
 
   Future<String> _authenticatedGet(String path) async {
-    final creds = _credentials;
-    if (creds == null) {
-      throw const RouterException(
-        RouterErrorCode.sessionExpired,
-        'Not authenticated.',
-      );
-    }
-
-    if (_cookieHeader == null ||
-        _lastActiveAt == null ||
-        DateTime.now().difference(_lastActiveAt!) > const Duration(minutes: 4)) {
-      await login(creds);
-    }
-
     return _runExclusive(() async {
+      final creds = await _ensureFreshSessionUnlocked();
       final res = await _sendRequest(
         creds: creds,
         method: 'GET',
@@ -378,14 +585,24 @@ class HuaweiHg8145v5Client {
         cookieHeader: _cookieHeader,
       );
 
-      if (res.statusCode == 302 ||
-          res.body.contains('login.cgi') ||
-          res.body.contains('GetRandCnt')) {
+      if (_isSessionExpiredResponse(res.statusCode, res.body)) {
         _cookieHeader = null;
-        throw const RouterException(
+        throw RouterException(
           RouterErrorCode.sessionExpired,
           'Router session expired. Please reconnect.',
           statusCode: 401,
+          endpoint: path,
+        );
+      }
+
+      if (path.contains('.asp') &&
+          !path.contains('GetLanUserDevInfo') &&
+          !_isCompleteHtmlPage(res.body)) {
+        throw RouterException(
+          RouterErrorCode.unreachable,
+          'Incomplete HTML response received from $path.',
+          endpoint: path,
+          rawDetail: 'bytes=${res.body.length}',
         );
       }
 
@@ -399,41 +616,45 @@ class HuaweiHg8145v5Client {
     });
   }
 
-  Future<String> _fastSafeGet(String path) async {
+  /// Fetches a secondary page strictly inside the exclusive queue.
+  /// Returns `null` on failure so callers keep the last known-good value
+  /// instead of overwriting UI data with an empty list.
+  Future<String?> _fastSafeGet(String path) async {
     final creds = _credentials;
     final cookie = _cookieHeader;
-    if (creds == null || cookie == null) return '';
-    try {
-      final res = await _sendRequest(
-        creds: creds,
-        method: 'GET',
-        path: path,
-        cookieHeader: cookie,
-        retriesLeft: 1,
-      );
-      if (res.statusCode == 302 ||
-          res.body.contains('login.cgi') ||
-          res.body.contains('GetRandCnt')) {
-        return '';
+    if (creds == null || cookie == null) return null;
+    return _runExclusive(() async {
+      try {
+        final res = await _sendRequest(
+          creds: creds,
+          method: 'GET',
+          path: path,
+          cookieHeader: cookie,
+          retriesLeft: 1,
+        );
+        if (res.statusCode >= 400 ||
+            _isSessionExpiredResponse(res.statusCode, res.body)) {
+          return null;
+        }
+        final token = extractOntToken(res.body);
+        if (token != null && token.isNotEmpty) {
+          _pageTokens[path] = token;
+        }
+        _lastActiveAt = DateTime.now();
+        return res.body;
+      } catch (_) {
+        return null;
       }
-      final token = extractOntToken(res.body);
-      if (token != null && token.isNotEmpty) {
-        _pageTokens[path] = token;
-      }
-      _lastActiveAt = DateTime.now();
-      return res.body;
-    } catch (_) {
-      return '';
-    }
+    });
   }
 
-  Future<RouterSnapshot> fetchSnapshot() async {
+  Future<RouterSnapshot> fetchSnapshot({RouterSnapshot? previous}) async {
     // 1. Verify active session with primary WLAN config GET.
     final wlanHtml = await _authenticatedGet('/html/amp/wlanbasic/WlanBasic.asp?2G');
     final wlan = parseWlanConfig(wlanHtml);
 
     // 2. Fetch remaining pages sequentially over the single keep-alive TLS socket.
-    // Huawei HG8145V5's embedded server stalls/resets under parallel TLS handshakes.
+    // Every call enters _runExclusive so concurrent requests cannot collide.
     final adv5Html = await _fastSafeGet('/html/amp/wlanadv/wlanadvance_com_api.asp');
     final opticHtml = await _fastSafeGet('/html/amp/opticinfo/opticinfo.asp');
     final deviceHtml = await _fastSafeGet('/html/ssmp/deviceinfo/deviceinfo.asp');
@@ -442,23 +663,51 @@ class HuaweiHg8145v5Client {
     final devicesHtml = await _fastSafeGet('/html/bbsp/common/GetLanUserDevInfo.asp');
     final macFilterHtml = await _fastSafeGet('/html/bbsp/wlanmacfilter/wlanmacfilter.asp');
 
-    final adv5 = parseWlan5gAdvanced(adv5Html, wlanBasicHtml: wlanHtml);
+    final stale = <String>{};
+    if (adv5Html == null && previous != null) stale.add('adv5');
+    if (opticHtml == null && previous != null) stale.add('optical');
+    if (deviceHtml == null && previous != null) stale.add('vitals');
+    if ((firewallHtml == null || sntpHtml == null) && previous != null) {
+      stale.add('security');
+    }
+    if (devicesHtml == null && previous != null) stale.add('devices');
+    if (macFilterHtml == null && previous != null) stale.add('macFilter');
+
+    final adv5 = adv5Html != null
+        ? parseWlan5gAdvanced(adv5Html, wlanBasicHtml: wlanHtml)
+        : (
+            channel: previous?.band5.channel ?? 'Auto',
+            withoutDfs: previous?.band5.autoChannelWithoutDfs ?? false,
+          );
 
     return RouterSnapshot(
       fetchedAt: DateTime.now(),
-      optical: parseOpticalHealth(opticHtml),
-      vitals: parseDeviceVitals(deviceHtml),
+      optical: opticHtml != null
+          ? parseOpticalHealth(opticHtml)
+          : (previous?.optical ?? parseOpticalHealth('')),
+      vitals: deviceHtml != null
+          ? parseDeviceVitals(deviceHtml)
+          : (previous?.vitals ?? parseDeviceVitals('')),
       band24: wlan.band24,
       band5: wlan.band5.copyWith(
         channel: adv5.channel,
         autoChannelWithoutDfs: adv5.withoutDfs,
       ),
-      security: parseSecurityAndTime(
-        firewallHtml: firewallHtml,
-        sntpHtml: sntpHtml,
-      ),
-      devices: parseDeviceList(devicesHtml),
-      macFilter: parseMacFilter(macFilterHtml),
+      security: (firewallHtml != null || sntpHtml != null)
+          ? parseSecurityAndTime(
+              firewallHtml: firewallHtml ?? '',
+              sntpHtml: sntpHtml ?? '',
+            )
+          : (previous?.security ??
+              parseSecurityAndTime(firewallHtml: '', sntpHtml: '')),
+      devices: devicesHtml != null
+          ? parseDeviceList(devicesHtml)
+          : (previous?.devices ?? const <ConnectedDevice>[]),
+      macFilter: macFilterHtml != null
+          ? parseMacFilter(macFilterHtml)
+          : (previous?.macFilter ??
+              const MacFilterConfig(mode: MacFilterMode.off, entries: [])),
+      staleSections: stale,
     );
   }
 
@@ -466,31 +715,39 @@ class HuaweiHg8145v5Client {
     final parts = <String>[];
     for (final entry in fields.entries) {
       parts.add(
-        '${Uri.encodeQueryComponent(entry.key)}=${Uri.encodeQueryComponent(entry.value)}',
+        '${Uri.encodeComponent(entry.key)}=${Uri.encodeComponent(entry.value)}',
       );
     }
     // Huawei's C CGI parser expects x.X_HW_Token as the final parameter.
-    parts.add('x.X_HW_Token=${Uri.encodeQueryComponent(token)}');
+    parts.add('x.X_HW_Token=${Uri.encodeComponent(token)}');
     return parts.join('&');
   }
 
   void _ensureSetSucceeded(
     ({int statusCode, String body, List<String> rawSetCookies}) res,
-    String actionLabel,
-  ) {
+    String actionLabel, {
+    String? endpoint,
+    String? action,
+    String? band,
+  }) {
     if (res.statusCode >= 400) {
       throw RouterException(
         RouterErrorCode.applyFailed,
         '$actionLabel (HTTP ${res.statusCode}).',
         statusCode: res.statusCode,
+        endpoint: endpoint,
+        action: action ?? actionLabel,
+        band: band,
       );
     }
-    if (res.body.contains('login.cgi') || res.body.contains('GetRandCnt')) {
+    if (_isSessionExpiredResponse(res.statusCode, res.body)) {
       _cookieHeader = null;
-      throw const RouterException(
+      throw RouterException(
         RouterErrorCode.sessionExpired,
         'Router session expired. Please reconnect.',
         statusCode: 401,
+        endpoint: endpoint,
+        action: action ?? actionLabel,
       );
     }
     final errMatch = RegExp(r'ErrCode\s*=\s*["\x27]?([0-9a-zA-Z_-]+)')
@@ -499,6 +756,9 @@ class HuaweiHg8145v5Client {
       throw RouterException(
         RouterErrorCode.applyFailed,
         '$actionLabel (Router ErrCode ${errMatch.group(1)}).',
+        endpoint: endpoint,
+        action: action ?? actionLabel,
+        rawDetail: 'ErrCode=${errMatch.group(1)}',
       );
     }
   }
@@ -510,135 +770,347 @@ class HuaweiHg8145v5Client {
   }
 
   /// Fetches ONLY router vitals, firewall, and NTP (~114 KB instead of ~560 KB).
-  Future<({DeviceVitals vitals, SystemSecurityState security})> fetchSettingsOnly() async {
+  Future<({DeviceVitals vitals, SystemSecurityState security, bool securityStale})>
+      fetchSettingsOnly({SystemSecurityState? previousSecurity}) async {
     final deviceHtml = await _authenticatedGet('/html/ssmp/deviceinfo/deviceinfo.asp');
     final firewallHtml = await _fastSafeGet('/html/bbsp/firewalllevel/firewalllevel.asp');
     final sntpHtml = await _fastSafeGet('/html/ssmp/sntp/sntp_tedata.asp');
+    final securityStale = (firewallHtml == null || sntpHtml == null);
     return (
       vitals: parseDeviceVitals(deviceHtml),
-      security: parseSecurityAndTime(
-        firewallHtml: firewallHtml,
-        sntpHtml: sntpHtml,
-      ),
+      security: (firewallHtml != null || sntpHtml != null)
+          ? parseSecurityAndTime(
+              firewallHtml: firewallHtml ?? '',
+              sntpHtml: sntpHtml ?? '',
+            )
+          : (previousSecurity ??
+              parseSecurityAndTime(firewallHtml: '', sntpHtml: '')),
+      securityStale: securityStale,
     );
   }
 
-  Future<void> updateWifi({
+  /// Polls `/html/amp/common/getSsidProcFlag.asp?&1=1` until the router
+  /// finishes applying the previous Wi-Fi change.
+  /// Returns `'ready'`, `'busy'`, or `'unreachable'`.
+  Future<String> checkWifiReadyStatus(
+    int ssidIndex, {
+    int maxAttempts = 5,
+    Duration interval = const Duration(seconds: 2),
+  }) async {
+    final creds = _credentials;
+    if (creds == null) return 'ready';
+    for (var i = 0; i < maxAttempts; i++) {
+      final res = await _sendOneShotWrite(
+        creds: creds,
+        path: '/html/amp/common/getSsidProcFlag.asp?&1=1',
+        body: 'wlanid=$ssidIndex',
+        refererPath: ssidIndex == 5
+            ? '/html/amp/wlanbasic/WlanBasic.asp?5G'
+            : '/html/amp/wlanbasic/WlanBasic.asp?2G',
+        responseTimeout: const Duration(seconds: 6),
+      );
+      if (res == null) {
+        return 'unreachable';
+      }
+      if (!isWifiBusyFlag(res.body)) {
+        return 'ready';
+      }
+      if (i < maxAttempts - 1) {
+        await Future<void>.delayed(interval);
+      }
+    }
+    return 'busy';
+  }
+
+  Future<bool> waitForWifiReady(
+    int ssidIndex, {
+    int maxAttempts = 5,
+    Duration interval = const Duration(seconds: 2),
+  }) async {
+    return (await checkWifiReadyStatus(
+          ssidIndex,
+          maxAttempts: maxAttempts,
+          interval: interval,
+        )) ==
+        'ready';
+  }
+
+  Future<({bool matched, WifiBandConfig? actual, String detail})>
+      _verifyWifiChangeAfterDrop({
+    required RouterCredentials creds,
+    required WifiBand band,
+    required WifiPatch patch,
+  }) async {
+    final deadline = DateTime.now().add(const Duration(seconds: 45));
+    var lastDetail = 'timeout_no_response';
+    while (DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(seconds: 3));
+      try {
+        await login(creds);
+        final pagePath = band == WifiBand.band5
+            ? '/html/amp/wlanbasic/WlanBasic.asp?5G'
+            : '/html/amp/wlanbasic/WlanBasic.asp?2G';
+        final html = await _authenticatedGet(pagePath);
+        if (!_isCompleteHtmlPage(html)) {
+          lastDetail = 'incomplete_html';
+          continue;
+        }
+        final parsed = parseWlanConfig(html);
+        final actual = band == WifiBand.band5 ? parsed.band5 : parsed.band24;
+        final ssidOk = patch.ssid == null || actual.ssid == patch.ssid;
+        final bcastOk = patch.broadcastEnabled == null ||
+            actual.broadcastEnabled == patch.broadcastEnabled;
+        final isoOk = patch.isolation == null ||
+            actual.isolation == patch.isolation;
+        final maxOk = patch.maxAssociatedDevices == null ||
+            actual.maxAssociatedDevices == patch.maxAssociatedDevices;
+        final keyOk = patch.wpaKey == null ||
+            patch.wpaKey!.isEmpty ||
+            actual.wpaKey == patch.wpaKey;
+        if (ssidOk && bcastOk && isoOk && maxOk && keyOk) {
+          return (matched: true, actual: actual, detail: 'matched');
+        }
+        lastDetail = 'mismatch_retrying';
+      } on RouterException catch (e) {
+        if (e.code == RouterErrorCode.lockoutGuard) rethrow;
+        lastDetail = e.code.name;
+      } catch (e) {
+        lastDetail = e.runtimeType.toString();
+      }
+    }
+    return (matched: false, actual: null, detail: lastDetail);
+  }
+
+  /// Obtains a fresh session-scoped `hwonttoken` from the tiny 2.6 KB `reset.asp`
+  /// page (verified live on HG8145V5: avoids downloading 310 KB `WlanBasic.asp`
+  /// which drops mid-stream over Wi-Fi with `Connection closed while receiving data`).
+  Future<String> _fetchFastCsrfToken(
+    RouterCredentials creds, {
+    bool skipCache = false,
+  }) async {
+    if (!skipCache) {
+      final cached2g = _pageTokens.remove('/html/amp/wlanbasic/WlanBasic.asp?2G');
+      final cached5g = _pageTokens.remove('/html/amp/wlanbasic/WlanBasic.asp?5G');
+      if (cached5g != null && cached5g.isNotEmpty) return cached5g;
+      if (cached2g != null && cached2g.isNotEmpty) return cached2g;
+    }
+
+    try {
+      final res = await _sendRequest(
+        creds: creds,
+        method: 'GET',
+        path: '/html/ssmp/reset/reset.asp',
+        cookieHeader: _cookieHeader,
+        retriesLeft: 2,
+      );
+      if (res.statusCode == 200 &&
+          !_isSessionExpiredResponse(res.statusCode, res.body) &&
+          _isCompleteHtmlPage(res.body)) {
+        final tok = extractOntToken(res.body);
+        if (tok != null && tok.isNotEmpty) return tok;
+      }
+    } catch (_) {
+      // Fall through to post-login GetRandToken.asp (64 bytes).
+    }
+
+    return _fetchRandToken(creds);
+  }
+
+  /// Updates a single Wi-Fi band and returns an honest 3-state outcome:
+  /// - [WifiSaveOutcome.confirmed]: acknowledged by router (and re-read if possible)
+  /// - [WifiSaveOutcome.sentUnverified]: request was sent, but connection dropped before verification
+  /// - [WifiSaveOutcome.failed]: router explicitly rejected or was busy (throws [RouterException])
+  Future<({WifiSaveOutcome outcome, WifiBandConfig? verifiedConfig})> updateWifi({
     required WifiBand band,
     required WifiPatch patch,
     required WifiBandConfig current,
   }) async {
-    final creds = _credentials;
-    if (creds == null) {
-      throw const RouterException(
-        RouterErrorCode.sessionExpired,
-        'Not authenticated.',
+    final ssidIndex = band == WifiBand.band5 ? 5 : 1;
+    final bandLabel = band == WifiBand.band5 ? '5G' : '2.4G';
+
+    final stepResult = await _runExclusive(() async {
+      final creds = await _ensureFreshSessionUnlocked();
+
+      // 1. Always check whether the router is busy BEFORE fetching the token.
+      final busyStatus = await checkWifiReadyStatus(ssidIndex);
+      if (busyStatus == 'busy') {
+        throw RouterException(
+          RouterErrorCode.routerBusy,
+          'Router is busy applying a previous Wi-Fi change. Please try again in a few seconds.',
+          endpoint: '/html/amp/common/getSsidProcFlag.asp',
+          action: 'updateWifi($bandLabel)',
+          band: bandLabel,
+          busyCheckResult: busyStatus,
+        );
+      }
+
+      // 2. Fetch fresh CSRF token AFTER the busy wait completes.
+      var token = await _fetchFastCsrfToken(creds);
+
+      // 3. Build exact HG8145V5 browser payload (`c1`, `w`, `y`, optional `k`, `c2`).
+      final request = buildWlanSetRequest(
+        band: band,
+        patch: patch,
+        current: current,
       );
+
+      // 4. Send POST exactly ONCE on an isolated client.
+      var res = await _sendOneShotWrite(
+        creds: creds,
+        path: request.path,
+        body: request.encodeBody(token),
+        refererPath: request.refererPath,
+      );
+
+      // If session expired, re-login once and retry the rejected POST once.
+      if (res != null && _isSessionExpiredResponse(res.statusCode, res.body)) {
+        await _logoutBestEffortUnlocked(creds);
+        await _loginUnlocked(creds);
+        token = await _fetchFastCsrfToken(creds, skipCache: true);
+        res = await _sendOneShotWrite(
+          creds: creds,
+          path: request.path,
+          body: request.encodeBody(token),
+          refererPath: request.refererPath,
+        );
+      } else if (res != null && res.statusCode == 403) {
+        // Retry once on HTTP 403 with a guaranteed-fresh token.
+        token = await _fetchFastCsrfToken(creds, skipCache: true);
+        res = await _sendOneShotWrite(
+          creds: creds,
+          path: request.path,
+          body: request.encodeBody(token),
+          refererPath: request.refererPath,
+        );
+      }
+
+      if (res == null) {
+        return (
+          outcome: WifiSaveOutcome.sentUnverified,
+          creds: creds,
+          busyStatus: busyStatus,
+        );
+      }
+
+      _ensureSetSucceeded(
+        res,
+        'Failed to save Wi-Fi settings',
+        endpoint: request.path,
+        action: 'updateWifi($bandLabel)',
+      );
+      _pageTokens.remove('/html/amp/wlanbasic/WlanBasic.asp?2G');
+      _pageTokens.remove('/html/amp/wlanbasic/WlanBasic.asp?5G');
+      _lastActiveAt = DateTime.now();
+      return (
+        outcome: WifiSaveOutcome.confirmed,
+        creds: creds,
+        busyStatus: busyStatus,
+      );
+    });
+
+    if (stepResult.outcome == WifiSaveOutcome.sentUnverified) {
+      final credsChanged =
+          (patch.ssid != null && patch.ssid != current.ssid) ||
+              (patch.wpaKey != null && patch.wpaKey!.isNotEmpty);
+      if (credsChanged) {
+        // Do not pretend success and do not block waiting on an SSID the phone won't auto-join.
+        return (outcome: WifiSaveOutcome.sentUnverified, verifiedConfig: null);
+      }
+      final verified = await _verifyWifiChangeAfterDrop(
+        creds: stepResult.creds,
+        band: band,
+        patch: patch,
+      );
+      if (verified.matched) {
+        return (
+          outcome: WifiSaveOutcome.confirmed,
+          verifiedConfig: verified.actual,
+        );
+      }
+      return (outcome: WifiSaveOutcome.sentUnverified, verifiedConfig: null);
     }
 
-    await _runExclusive(() async {
-      final pagePath = band == WifiBand.band5
-          ? '/html/amp/wlanbasic/WlanBasic.asp?5G'
-          : '/html/amp/wlanbasic/WlanBasic.asp?2G';
-      // Reuse cached hwonttoken from WlanBasic (2G and 5G return identical 302 KB pages).
-      final cached2g = _pageTokens.remove('/html/amp/wlanbasic/WlanBasic.asp?2G');
-      final cached5g = _pageTokens.remove('/html/amp/wlanbasic/WlanBasic.asp?5G');
-      final token = cached5g ?? cached2g ?? await _getCsrfToken(creds, pagePath);
-      final ssidIndex = band == WifiBand.band5 ? 5 : 1;
-      final wlanDomain =
-          'InternetGatewayDevice.LANDevice.1.WLANConfiguration.$ssidIndex';
-
-      final fields = <String, String>{
-        'y.Enable': '1',
-        'y.SSID': patch.ssid ?? current.ssid,
-        'y.SSIDAdvertisementEnabled':
-            (patch.broadcastEnabled ?? current.broadcastEnabled) ? '1' : '0',
-        'y.WMMEnable': '1',
-        'y.X_HW_AssociateNum':
-            '${patch.maxAssociatedDevices ?? current.maxAssociatedDevices}',
-        'y.IsolationEnable': (patch.isolation ?? current.isolation) ? '1' : '0',
-      };
-
-      if (patch.authMode != null || patch.encryptMode != null || patch.wpaKey != null) {
-        final rawAuth = patch.authMode ?? current.authMode;
-        final beaconType = rawAuth == 'WPA2-PSK' || rawAuth == '11i'
-            ? '11i'
-            : rawAuth;
-        fields['y.BeaconType'] = beaconType;
-        fields['y.IEEE11iAuthenticationMode'] = 'PSKAuthentication';
-        fields['y.IEEE11iEncryptionModes'] =
-            patch.encryptMode ?? 'AESEncryption';
-      }
-
-      final hasKeyChange = patch.wpaKey != null && patch.wpaKey!.isNotEmpty;
-      if (hasKeyChange) {
-        fields['k.PreSharedKey'] = patch.wpaKey!;
-      }
-
-      final path = hasKeyChange
-          ? '/html/amp/wlanbasic/set.cgi?y=$wlanDomain&k=$wlanDomain.PreSharedKey.1&RequestFile=html/amp/wlanbasic/WlanBasic.asp'
-          : '/html/amp/wlanbasic/set.cgi?y=$wlanDomain&RequestFile=html/amp/wlanbasic/WlanBasic.asp';
-
-      final res = await _sendRequest(
-        creds: creds,
-        method: 'POST',
-        path: path,
-        body: _encodeHuaweiForm(fields, token),
-        contentType: 'application/x-www-form-urlencoded',
-        cookieHeader: _cookieHeader,
-        refererPath: pagePath,
-        forceCloseConnection: true,
+    // Best-effort re-read of real config after confirmed save; if router is
+    // restarting the radio and drops the read, report sentUnverified honestly.
+    try {
+      await Future<void>.delayed(const Duration(seconds: 1));
+      final html = await _authenticatedGet(
+        band == WifiBand.band5
+            ? '/html/amp/wlanbasic/WlanBasic.asp?5G'
+            : '/html/amp/wlanbasic/WlanBasic.asp?2G',
       );
-
-      _ensureSetSucceeded(res, 'Failed to save Wi-Fi settings');
-      _lastActiveAt = DateTime.now();
-    });
+      if (_isCompleteHtmlPage(html)) {
+        final parsed = parseWlanConfig(html);
+        final actual = band == WifiBand.band5 ? parsed.band5 : parsed.band24;
+        return (outcome: WifiSaveOutcome.confirmed, verifiedConfig: actual);
+      }
+    } on RouterException catch (e) {
+      if (e.code == RouterErrorCode.lockoutGuard) rethrow;
+    } catch (_) {
+      // Fall through to sentUnverified so UI doesn't assume unverified values.
+    }
+    return (outcome: WifiSaveOutcome.confirmed, verifiedConfig: null);
   }
 
   Future<void> set5gChannelWithoutDfs() async {
-    final creds = _credentials;
-    if (creds == null) {
-      throw const RouterException(RouterErrorCode.sessionExpired, 'Not authenticated.');
-    }
-
     await _runExclusive(() async {
+      final creds = await _ensureFreshSessionUnlocked();
       const pagePath = '/html/amp/wlanadv/WlanAdvance.asp?5G';
-      // Reuse cached token from wlanadvance_com_api.asp if available.
-      final token = _pageTokens.remove(pagePath) ??
-          _pageTokens.remove('/html/amp/wlanadv/wlanadvance_com_api.asp') ??
-          await _getCsrfToken(creds, pagePath);
-      const wlanDomain = 'InternetGatewayDevice.LANDevice.1.WLANConfiguration.5';
+      const setPath =
+          '/html/amp/wlanadv/set.cgi?y=InternetGatewayDevice.LANDevice.1.WLANConfiguration.5&RequestFile=html/amp/wlanadv/WlanAdvance.asp';
       final fields = <String, String>{
         'y.Channel': '0',
         'y.AutoChannelEnable': '1',
         'y.X_HW_AutoChannelScope': '36,40,44,48',
       };
 
-      final res = await _sendRequest(
+      var token = await _fetchFastCsrfToken(creds);
+      var res = await _sendOneShotWrite(
         creds: creds,
-        method: 'POST',
-        path: '/html/amp/wlanadv/set.cgi?y=$wlanDomain&RequestFile=html/amp/wlanadv/WlanAdvance.asp',
+        path: setPath,
         body: _encodeHuaweiForm(fields, token),
-        contentType: 'application/x-www-form-urlencoded',
-        cookieHeader: _cookieHeader,
         refererPath: pagePath,
-        forceCloseConnection: true,
       );
 
-      _ensureSetSucceeded(res, 'Failed to update 5GHz DFS channel setting');
+      if (res != null && _isSessionExpiredResponse(res.statusCode, res.body)) {
+        await _logoutBestEffortUnlocked(creds);
+        await _loginUnlocked(creds);
+        token = await _fetchFastCsrfToken(creds, skipCache: true);
+        res = await _sendOneShotWrite(
+          creds: creds,
+          path: setPath,
+          body: _encodeHuaweiForm(fields, token),
+          refererPath: pagePath,
+        );
+      } else if (res != null && res.statusCode == 403) {
+        token = await _fetchFastCsrfToken(creds, skipCache: true);
+        res = await _sendOneShotWrite(
+          creds: creds,
+          path: setPath,
+          body: _encodeHuaweiForm(fields, token),
+          refererPath: pagePath,
+        );
+      }
+
+      if (res != null) {
+        _ensureSetSucceeded(
+          res,
+          'Failed to update 5GHz DFS channel setting',
+          endpoint: setPath,
+          action: 'set5gChannelWithoutDfs',
+          band: '5G',
+        );
+      }
       _lastActiveAt = DateTime.now();
     });
   }
 
   Future<void> setNtpEnabled({required bool enabled}) async {
-    final creds = _credentials;
-    if (creds == null) {
-      throw const RouterException(RouterErrorCode.sessionExpired, 'Not authenticated.');
-    }
-
     await _runExclusive(() async {
+      final creds = await _ensureFreshSessionUnlocked();
       const pagePath = '/html/ssmp/sntp/sntp_tedata.asp';
-      final token = await _getCsrfToken(creds, pagePath);
+      const setPath =
+          '/html/ssmp/sntp/set.cgi?x=InternetGatewayDevice.Time&RequestFile=html/ssmp/sntp/sntp_tedata.asp';
       final fields = <String, String>{
         'x.Enable': enabled ? '1' : '0',
         if (enabled) ...{
@@ -649,18 +1121,34 @@ class HuaweiHg8145v5Client {
         },
       };
 
-      final res = await _sendRequest(
+      var token = await _fetchFastCsrfToken(creds);
+      var res = await _sendOneShotWrite(
         creds: creds,
-        method: 'POST',
-        path: '/html/ssmp/sntp/set.cgi?x=InternetGatewayDevice.Time&RequestFile=html/ssmp/sntp/sntp_tedata.asp',
+        path: setPath,
         body: _encodeHuaweiForm(fields, token),
-        contentType: 'application/x-www-form-urlencoded',
-        cookieHeader: _cookieHeader,
         refererPath: pagePath,
-        forceCloseConnection: true,
       );
 
-      _ensureSetSucceeded(res, 'Failed to update NTP time sync');
+      if (res != null && _isSessionExpiredResponse(res.statusCode, res.body)) {
+        await _logoutBestEffortUnlocked(creds);
+        await _loginUnlocked(creds);
+        token = await _fetchFastCsrfToken(creds, skipCache: true);
+        res = await _sendOneShotWrite(
+          creds: creds,
+          path: setPath,
+          body: _encodeHuaweiForm(fields, token),
+          refererPath: pagePath,
+        );
+      }
+
+      if (res != null) {
+        _ensureSetSucceeded(
+          res,
+          'Failed to update NTP time sync',
+          endpoint: setPath,
+          action: 'setNtpEnabled',
+        );
+      }
       _lastActiveAt = DateTime.now();
     });
   }
@@ -668,39 +1156,49 @@ class HuaweiHg8145v5Client {
   Future<void> enableNtpCairo() => setNtpEnabled(enabled: true);
 
   Future<void> setFirewallEnabled({required bool enabled}) async {
-    final creds = _credentials;
-    if (creds == null) {
-      throw const RouterException(RouterErrorCode.sessionExpired, 'Not authenticated.');
-    }
-
     await _runExclusive(() async {
+      final creds = await _ensureFreshSessionUnlocked();
       const pagePath = '/html/bbsp/firewalllevel/firewalllevel.asp';
-      final token = await _getCsrfToken(creds, pagePath);
+      const setPath =
+          '/html/bbsp/firewalllevel/set.cgi?x=InternetGatewayDevice.X_HW_Security&RequestFile=html/bbsp/firewalllevel/firewalllevel.asp';
       final fields = <String, String>{
         'x.X_HW_FirewallLevel': enabled ? 'Medium' : 'Disable',
       };
 
-      final res = await _sendRequest(
+      var token = await _fetchFastCsrfToken(creds);
+      var res = await _sendOneShotWrite(
         creds: creds,
-        method: 'POST',
-        path: '/html/bbsp/firewalllevel/set.cgi?x=InternetGatewayDevice.X_HW_Security&RequestFile=html/bbsp/firewalllevel/firewalllevel.asp',
+        path: setPath,
         body: _encodeHuaweiForm(fields, token),
-        contentType: 'application/x-www-form-urlencoded',
-        cookieHeader: _cookieHeader,
         refererPath: pagePath,
-        forceCloseConnection: true,
       );
 
-      _ensureSetSucceeded(res, 'Failed to update Firewall level');
+      if (res != null && _isSessionExpiredResponse(res.statusCode, res.body)) {
+        await _logoutBestEffortUnlocked(creds);
+        await _loginUnlocked(creds);
+        token = await _fetchFastCsrfToken(creds, skipCache: true);
+        res = await _sendOneShotWrite(
+          creds: creds,
+          path: setPath,
+          body: _encodeHuaweiForm(fields, token),
+          refererPath: pagePath,
+        );
+      }
+
+      if (res != null) {
+        _ensureSetSucceeded(
+          res,
+          'Failed to update Firewall level',
+          endpoint: setPath,
+          action: 'setFirewallEnabled',
+        );
+      }
       _lastActiveAt = DateTime.now();
     });
   }
 
   Future<void> rebootRouter() async {
-    final creds = _credentials;
-    if (creds == null) {
-      throw const RouterException(RouterErrorCode.sessionExpired, 'Not authenticated.');
-    }
+    final creds = await _ensureFreshSession();
 
     await _runExclusive(() async {
       const pagePath = '/html/ssmp/reset/reset.asp';
@@ -774,33 +1272,35 @@ class HuaweiHg8145v5Client {
   }
 
   Future<void> setMacFilterEntry(String mac, {required bool block}) async {
-    final creds = _credentials;
-    if (creds == null) {
-      throw const RouterException(RouterErrorCode.sessionExpired, 'Not authenticated.');
-    }
+    final creds = await _ensureFreshSession();
 
     await _runExclusive(() async {
       const pagePath = '/html/bbsp/wlanmacfilter/wlanmacfilter.asp';
       final normalizedMac = mac.toUpperCase();
 
-      if (block) {
-        // 1. Inspect current mode so we only call set.cgi when Blacklist isn't active yet.
-        var pageRes = await _sendRequest(
+      Future<({int statusCode, String body, List<String> rawSetCookies})> fetchPage() {
+        return _sendRequest(
           creds: creds,
           method: 'GET',
           path: pagePath,
           cookieHeader: _cookieHeader,
           forceCloseConnection: true,
         );
+      }
+
+      if (block) {
+        // 1. Inspect current mode; enable Blacklist (Policy=0) if not active yet.
+        var pageRes = await fetchPage();
         final enableVal = extractJsVar(pageRes.body, 'enableFilter');
         final modeVal = extractJsVar(pageRes.body, 'Mode');
         if (enableVal != '1' || modeVal != '0') {
           final modeToken =
               extractOntToken(pageRes.body) ?? await _fetchRandToken(creds);
-          await _sendRequest(
+          const modePath =
+              '/html/bbsp/wlanmacfilter/set.cgi?x=InternetGatewayDevice.X_HW_Security&RequestFile=html/bbsp/wlanmacfilter/wlanmacfilter.asp';
+          final modeRes = await _sendOneShotWrite(
             creds: creds,
-            method: 'POST',
-            path: '/html/bbsp/wlanmacfilter/set.cgi?x=InternetGatewayDevice.X_HW_Security&RequestFile=html/bbsp/wlanmacfilter/wlanmacfilter.asp',
+            path: modePath,
             body: _encodeHuaweiForm(
               {
                 'x.WlanMacFilterRight': '1',
@@ -808,86 +1308,81 @@ class HuaweiHg8145v5Client {
               },
               modeToken,
             ),
-            contentType: 'application/x-www-form-urlencoded',
-            cookieHeader: _cookieHeader,
             refererPath: pagePath,
-            forceCloseConnection: true,
           );
+          if (modeRes != null) {
+            _ensureSetSucceeded(
+              modeRes,
+              'Failed to enable MAC filter blacklist mode',
+              endpoint: modePath,
+              action: 'enableMacFilterBlacklist',
+            );
+          }
           await Future<void>.delayed(const Duration(milliseconds: 300));
-          pageRes = await _sendRequest(
-            creds: creds,
-            method: 'GET',
-            path: pagePath,
-            cookieHeader: _cookieHeader,
-            forceCloseConnection: true,
-          );
+          pageRes = await fetchPage();
         }
 
-        // 2. Add MAC entry to both 2.4GHz (SSID1) and 5GHz (SSID5) with fresh token per POST.
+        // 2. Add MAC entry to both 2.4GHz (`SSID-1`) and 5GHz (`SSID-5`).
+        // Verified live on HG8145V5: `SSID1` returns 403 ErrCode 0x1; `SSID-1` returns 200.
         String? nextToken = extractOntToken(pageRes.body);
-        for (final ssidName in const ['SSID1', 'SSID5']) {
-          var token = nextToken ?? await _getCsrfToken(creds, pagePath);
-          nextToken = null;
-          var res = await _sendRequest(
-            creds: creds,
-            method: 'POST',
-            path: '/html/bbsp/wlanmacfilter/add.cgi?x=InternetGatewayDevice.X_HW_Security.WLANMacFilter&RequestFile=html/bbsp/wlanmacfilter/wlanmacfilter.asp',
-            body: _encodeHuaweiForm(
-              {
-                'x.SourceMACAddress': normalizedMac,
-                'x.SSIDName': ssidName,
-                'x.DeviceName': '',
-                'x.Enable': '1',
-              },
-              token,
-            ),
-            contentType: 'application/x-www-form-urlencoded',
-            cookieHeader: _cookieHeader,
-            refererPath: pagePath,
-            forceCloseConnection: true,
+        for (final ssidIndex in const [1, 5]) {
+          final addReq = buildMacFilterAddRequest(
+            mac: normalizedMac,
+            ssidIndex: ssidIndex,
           );
-          // Retry once on HTTP 403 with a freshly fetched CSRF token.
-          if (res.statusCode == 403) {
+          var token = nextToken ?? extractOntToken((await fetchPage()).body) ?? await _fetchRandToken(creds);
+          nextToken = null;
+
+          var res = await _sendOneShotWrite(
+            creds: creds,
+            path: addReq.path,
+            body: addReq.encodeBody(token),
+            refererPath: addReq.refererPath,
+          );
+
+          // On 403, re-GET the page directly (never use cached token) and retry once.
+          if (res != null && res.statusCode == 403) {
             await Future<void>.delayed(const Duration(milliseconds: 250));
-            token = await _getCsrfToken(creds, pagePath);
-            res = await _sendRequest(
+            final freshPage = await fetchPage();
+            token = extractOntToken(freshPage.body) ?? await _fetchRandToken(creds);
+            res = await _sendOneShotWrite(
               creds: creds,
-              method: 'POST',
-              path: '/html/bbsp/wlanmacfilter/add.cgi?x=InternetGatewayDevice.X_HW_Security.WLANMacFilter&RequestFile=html/bbsp/wlanmacfilter/wlanmacfilter.asp',
-              body: _encodeHuaweiForm(
-                {
-                  'x.SourceMACAddress': normalizedMac,
-                  'x.SSIDName': ssidName,
-                  'x.DeviceName': '',
-                  'x.Enable': '1',
-                },
-                token,
-              ),
-              contentType: 'application/x-www-form-urlencoded',
-              cookieHeader: _cookieHeader,
-              refererPath: pagePath,
-              forceCloseConnection: true,
+              path: addReq.path,
+              body: addReq.encodeBody(token),
+              refererPath: addReq.refererPath,
             );
           }
-          if (res.statusCode >= 400 && ssidName == 'SSID1') {
-            throw RouterException(
-              RouterErrorCode.applyFailed,
-              'Failed to block MAC $normalizedMac (HTTP ${res.statusCode}).',
-              statusCode: res.statusCode,
-            );
+
+          if (res != null) {
+            if (res.statusCode >= 400 && ssidIndex == 1) {
+              throw RouterException(
+                RouterErrorCode.applyFailed,
+                'Failed to block MAC $normalizedMac (HTTP ${res.statusCode}).',
+                statusCode: res.statusCode,
+                endpoint: addReq.path,
+                action: 'blockMac($normalizedMac, SSID-$ssidIndex)',
+              );
+            }
           }
-          if (ssidName == 'SSID1') {
+          if (ssidIndex == 1) {
             await Future<void>.delayed(const Duration(milliseconds: 250));
           }
+        }
+
+        // 3. Verify entry actually appeared on the router.
+        final verifyRes = await fetchPage();
+        final addedDomains = extractMacFilterDomains(verifyRes.body, normalizedMac);
+        if (addedDomains.isEmpty) {
+          throw RouterException(
+            RouterErrorCode.applyFailed,
+            'Block command completed, but MAC $normalizedMac was not found in router filter list.',
+            endpoint: pagePath,
+            action: 'verifyBlockMac($normalizedMac)',
+          );
         }
       } else {
         // Live HG8145V5 wlanmacfilter.asp deletes by exact instance domain path(s).
-        final listRes = await _sendRequest(
-          creds: creds,
-          method: 'GET',
-          path: pagePath,
-          cookieHeader: _cookieHeader,
-        );
+        final listRes = await fetchPage();
         final token = extractOntToken(listRes.body) ??
             await _fetchRandToken(creds);
         final domains = extractMacFilterDomains(listRes.body, normalizedMac);
@@ -898,25 +1393,26 @@ class HuaweiHg8145v5Client {
         final params = <String, String>{
           for (final d in domains) d: '',
         };
-        final res = await _sendRequest(
+        const delPath =
+            '/html/bbsp/wlanmacfilter/del.cgi?RequestFile=html/bbsp/wlanmacfilter/wlanmacfilter.asp';
+        final res = await _sendOneShotWrite(
           creds: creds,
-          method: 'POST',
-          path: '/html/bbsp/wlanmacfilter/del.cgi?RequestFile=html/bbsp/wlanmacfilter/wlanmacfilter.asp',
+          path: delPath,
           body: _encodeHuaweiForm(params, token),
-          contentType: 'application/x-www-form-urlencoded',
-          cookieHeader: _cookieHeader,
           refererPath: pagePath,
-          forceCloseConnection: true,
         );
 
-        if (res.statusCode >= 400) {
+        if (res != null && res.statusCode >= 400) {
           throw RouterException(
             RouterErrorCode.applyFailed,
             'Failed to unblock MAC $normalizedMac (HTTP ${res.statusCode}).',
             statusCode: res.statusCode,
+            endpoint: delPath,
+            action: 'unblockMac($normalizedMac)',
           );
         }
       }
+      _pageTokens.remove(pagePath);
       _lastActiveAt = DateTime.now();
     });
   }

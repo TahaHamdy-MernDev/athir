@@ -38,6 +38,7 @@ class RouterController extends ChangeNotifier {
   RouterSnapshot? _snapshot;
   String? _errorMessage;
   RouterErrorCode? _errorCode;
+  RouterException? _lastError;
 
   Locale get locale => _locale;
   ThemeMode get themeMode => _themeMode;
@@ -53,6 +54,7 @@ class RouterController extends ChangeNotifier {
   RouterSnapshot? get snapshot => _snapshot;
   String? get errorMessage => _errorMessage;
   RouterErrorCode? get errorCode => _errorCode;
+  RouterException? get lastError => _lastError;
   DeviceMetaStore get metaStore => _metaStore;
   int get consecutiveAuthFailures => _client.consecutiveAuthFailures;
 
@@ -146,8 +148,7 @@ class RouterController extends ChangeNotifier {
       _snapshot = null;
       return true;
     } on RouterException catch (e) {
-      _errorCode = e.code;
-      _errorMessage = e.message;
+      _recordError(e, action: 'rebootRouter');
       return false;
     } finally {
       _isBusy = false;
@@ -164,9 +165,17 @@ class RouterController extends ChangeNotifier {
     return _networkService.authenticateForCredentials();
   }
 
+  void _recordError(RouterException e, {String? action}) {
+    final enriched = action != null ? e.withContext(action: action) : e;
+    _lastError = enriched;
+    _errorCode = enriched.code;
+    _errorMessage = enriched.message;
+  }
+
   void clearError() {
     _errorMessage = null;
     _errorCode = null;
+    _lastError = null;
     notifyListeners();
   }
 
@@ -212,16 +221,16 @@ class RouterController extends ChangeNotifier {
     _isBusy = true;
     _errorMessage = null;
     _errorCode = null;
+    _lastError = null;
     notifyListeners();
 
     try {
-      _snapshot = await _client.fetchSnapshot();
+      _snapshot = await _client.fetchSnapshot(previous: _snapshot);
       await _metaStore.observeDevices(
         _snapshot!.devices.where((d) => d.active),
       );
     } on RouterException catch (e) {
-      _errorCode = e.code;
-      _errorMessage = e.message;
+      _recordError(e, action: 'refresh');
       if (e.code == RouterErrorCode.sessionExpired) {
         _snapshot = null;
       }
@@ -240,14 +249,17 @@ class RouterController extends ChangeNotifier {
     notifyListeners();
     try {
       final devices = await _client.fetchDevicesOnly();
+      final nextStale = Set<String>.from(current.staleSections)..remove('devices');
       _snapshot = current.copyWith(
         fetchedAt: DateTime.now(),
         devices: devices,
+        staleSections: nextStale,
       );
       await _metaStore.observeDevices(devices.where((d) => d.active));
     } on RouterException catch (e) {
-      _errorCode = e.code;
-      _errorMessage = e.message;
+      _recordError(e, action: 'refreshDevices');
+      final nextStale = Set<String>.from(current.staleSections)..add('devices');
+      _snapshot = current.copyWith(staleSections: nextStale);
       if (e.code == RouterErrorCode.sessionExpired) _snapshot = null;
     } finally {
       _isBusy = false;
@@ -263,15 +275,23 @@ class RouterController extends ChangeNotifier {
     _errorMessage = null;
     notifyListeners();
     try {
-      final res = await _client.fetchSettingsOnly();
+      final res = await _client.fetchSettingsOnly(
+        previousSecurity: current.security,
+      );
+      final nextStale = Set<String>.from(current.staleSections);
+      if (res.securityStale) {
+        nextStale.add('security');
+      } else {
+        nextStale.remove('security');
+      }
       _snapshot = current.copyWith(
         fetchedAt: DateTime.now(),
         vitals: res.vitals,
         security: res.security,
+        staleSections: nextStale,
       );
     } on RouterException catch (e) {
-      _errorCode = e.code;
-      _errorMessage = e.message;
+      _recordError(e, action: 'refreshSettings');
       if (e.code == RouterErrorCode.sessionExpired) _snapshot = null;
     } finally {
       _isBusy = false;
@@ -385,90 +405,53 @@ class RouterController extends ChangeNotifier {
     }
   }
 
-  WifiBandConfig _applyWifiPatch(WifiBandConfig current, WifiPatch patch) {
-    return current.copyWith(
-      ssid: patch.ssid ?? current.ssid,
-      wpaKey: patch.wpaKey ?? current.wpaKey,
-      maxAssociatedDevices:
-          patch.maxAssociatedDevices ?? current.maxAssociatedDevices,
-      authMode: patch.authMode ?? current.authMode,
-      encryptMode: patch.encryptMode ?? current.encryptMode,
-      isolation: patch.isolation ?? current.isolation,
-      broadcastEnabled: patch.broadcastEnabled ?? current.broadcastEnabled,
-    );
-  }
-
-  Future<bool> updateWifiBand(WifiBand band, WifiPatch patch) async {
+  Future<WifiSaveOutcome> updateWifiBand(WifiBand band, WifiPatch patch) async {
     final current = _snapshot;
-    if (current == null) return false;
+    if (current == null) return WifiSaveOutcome.failed;
 
     _isBusy = true;
     _errorMessage = null;
+    _lastError = null;
     notifyListeners();
 
     try {
       final bandCfg = band == WifiBand.band5 ? current.band5 : current.band24;
-      await _client.updateWifi(band: band, patch: patch, current: bandCfg);
-      // Update snapshot locally instead of re-fetching all 8 router pages.
-      final updated = _applyWifiPatch(bandCfg, patch);
-      _snapshot = current.copyWith(
-        fetchedAt: DateTime.now(),
-        band5: band == WifiBand.band5 ? updated : current.band5,
-        band24: band == WifiBand.band24 ? updated : current.band24,
-      );
-      return true;
-    } on RouterException catch (e) {
-      _errorCode = e.code;
-      _errorMessage = e.message;
-      return false;
-    } finally {
-      _isBusy = false;
-      notifyListeners();
-    }
-  }
-
-  Future<bool> updateWifiBothBands(WifiPatch patch) async {
-    final current = _snapshot;
-    if (current == null) return false;
-
-    _isBusy = true;
-    _errorMessage = null;
-    notifyListeners();
-
-    try {
-      await _client.updateWifi(
-        band: WifiBand.band24,
+      final res = await _client.updateWifi(
+        band: band,
         patch: patch,
-        current: current.band24,
+        current: bandCfg,
       );
-      // Brief pause + retry for band5 in case radio reset drops socket momentarily.
-      for (var attempt = 0; attempt < 3; attempt++) {
-        try {
-          if (attempt > 0) {
-            await Future<void>.delayed(const Duration(seconds: 2));
-          }
-          await _client.updateWifi(
-            band: WifiBand.band5,
-            patch: patch,
-            current: current.band5,
+
+      if (res.outcome == WifiSaveOutcome.confirmed) {
+        final nextStale = Set<String>.from(current.staleSections);
+        if (res.verifiedConfig != null) {
+          nextStale.remove('wifi');
+          _snapshot = current.copyWith(
+            fetchedAt: DateTime.now(),
+            band5: band == WifiBand.band5 ? res.verifiedConfig : current.band5,
+            band24:
+                band == WifiBand.band24 ? res.verifiedConfig : current.band24,
+            staleSections: nextStale,
           );
-          break;
-        } catch (_) {
-          if (attempt == 2) rethrow;
+        } else {
+          // Router acknowledged save, but re-read failed: mark Wi-Fi unverified
+          // instead of guessing local state.
+          nextStale.add('wifi');
+          _snapshot = current.copyWith(staleSections: nextStale);
+          return WifiSaveOutcome.sentUnverified;
         }
+      } else if (res.outcome == WifiSaveOutcome.sentUnverified) {
+        final nextStale = Set<String>.from(current.staleSections)..add('wifi');
+        _snapshot = current.copyWith(staleSections: nextStale);
       }
 
-      // Patch both bands locally instead of re-fetching all 8 router pages.
-      _snapshot = current.copyWith(
-        fetchedAt: DateTime.now(),
-        band24: _applyWifiPatch(current.band24, patch),
-        band5: _applyWifiPatch(current.band5, patch),
-      );
-      return true;
+      return res.outcome;
     } on RouterException catch (e) {
-      _errorCode = e.code;
-      _errorMessage = e.message;
-      return false;
+      _recordError(
+        e,
+        action: 'updateWifiBand(${band == WifiBand.band5 ? '5G' : '2.4G'})',
+      );
+      return WifiSaveOutcome.failed;
     } finally {
       _isBusy = false;
       notifyListeners();
@@ -494,8 +477,7 @@ class RouterController extends ChangeNotifier {
       );
       return true;
     } on RouterException catch (e) {
-      _errorCode = e.code;
-      _errorMessage = e.message;
+      _recordError(e, action: 'toggleNtp');
       return false;
     } finally {
       _isBusy = false;
@@ -520,8 +502,7 @@ class RouterController extends ChangeNotifier {
       );
       return true;
     } on RouterException catch (e) {
-      _errorCode = e.code;
-      _errorMessage = e.message;
+      _recordError(e, action: 'toggleFirewall');
       return false;
     } finally {
       _isBusy = false;
@@ -549,6 +530,7 @@ class RouterController extends ChangeNotifier {
 
     _isBusy = true;
     _errorMessage = null;
+    _lastError = null;
     notifyListeners();
 
     try {
@@ -571,8 +553,7 @@ class RouterController extends ChangeNotifier {
       );
       return true;
     } on RouterException catch (e) {
-      _errorCode = e.code;
-      _errorMessage = e.message;
+      _recordError(e, action: block ? 'blockMac' : 'unblockMac');
       return false;
     } finally {
       _isBusy = false;

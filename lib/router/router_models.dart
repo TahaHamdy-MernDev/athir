@@ -77,6 +77,7 @@ class WifiBandConfig {
     required this.authMode,
     required this.encryptMode,
     required this.isolation,
+    this.broadcastEnabled = true,
     this.wpaKey,
     this.channel = 'Auto',
     this.autoChannelWithoutDfs = false,
@@ -90,6 +91,7 @@ class WifiBandConfig {
   final String authMode;
   final String encryptMode;
   final bool isolation;
+  final bool broadcastEnabled;
   final String? wpaKey;
   final String channel;
   final bool autoChannelWithoutDfs;
@@ -112,6 +114,7 @@ class WifiBandConfig {
     String? authMode,
     String? encryptMode,
     bool? isolation,
+    bool? broadcastEnabled,
     String? wpaKey,
     String? channel,
     bool? autoChannelWithoutDfs,
@@ -125,6 +128,7 @@ class WifiBandConfig {
       authMode: authMode ?? this.authMode,
       encryptMode: encryptMode ?? this.encryptMode,
       isolation: isolation ?? this.isolation,
+      broadcastEnabled: broadcastEnabled ?? this.broadcastEnabled,
       wpaKey: wpaKey ?? this.wpaKey,
       channel: channel ?? this.channel,
       autoChannelWithoutDfs:
@@ -141,6 +145,7 @@ class WifiPatch {
     this.authMode,
     this.encryptMode,
     this.isolation,
+    this.broadcastEnabled,
   });
 
   final String? ssid;
@@ -149,6 +154,7 @@ class WifiPatch {
   final String? authMode;
   final String? encryptMode;
   final bool? isolation;
+  final bool? broadcastEnabled;
 }
 
 class SystemSecurityState {

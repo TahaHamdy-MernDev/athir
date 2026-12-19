@@ -146,5 +146,39 @@ void main() {
       expect(items.length, 4);
       expect(items.every((i) => !i.passed), isTrue);
     });
+
+    test('parses live HG8145V5 stDeviceInfo and dev_uptime seconds', () {
+      const html = '''
+        var deviceInfos = new Array(new stDeviceInfo("InternetGatewayDevice.DeviceInfo","4857544300000000","26AD\\x2eA","V5R022C10S445","HG8145V5","HWTC"));
+        var cpuUsed = '19%';
+        var memUsed = '50%';
+        var dev_uptime = '743';
+      ''';
+      final v = parseDeviceVitals(html);
+      expect(v.model, 'HG8145V5');
+      expect(v.hardwareVersion, '26AD.A');
+      expect(v.softwareVersion, 'V5R022C10S445');
+      expect(v.cpuPercent, 19);
+      expect(v.memoryPercent, 50);
+      expect(v.uptimeText, '12m');
+    });
+
+    test('parses live HG8145V5 stMacFilter and extracts del.cgi domains', () {
+      const html = '''
+        var enableFilter = '1';
+        var Mode = '0';
+        var MacFilter = new Array(
+          new stMacFilter("InternetGatewayDevice.X_HW_Security.WLANMacFilter.1","SSID1","Phone","AA:BB:CC:DD:EE:FF"),
+          new stMacFilter("InternetGatewayDevice.X_HW_Security.WLANMacFilter.2","SSID5","Phone","AA:BB:CC:DD:EE:FF")
+        );
+      ''';
+      final cfg = parseMacFilter(html);
+      expect(cfg.mode, MacFilterMode.blacklist);
+      expect(cfg.entries, ['AA:BB:CC:DD:EE:FF']);
+      expect(extractMacFilterDomains(html, 'aa:bb:cc:dd:ee:ff'), [
+        'InternetGatewayDevice.X_HW_Security.WLANMacFilter.1',
+        'InternetGatewayDevice.X_HW_Security.WLANMacFilter.2',
+      ]);
+    });
   });
 }

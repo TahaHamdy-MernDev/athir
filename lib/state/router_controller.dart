@@ -231,6 +231,54 @@ class RouterController extends ChangeNotifier {
     }
   }
 
+  /// Fast targeted refresh for Devices tab (~8 KB instead of ~560 KB).
+  Future<void> refreshDevices() async {
+    final current = _snapshot;
+    if (!_client.isLoggedIn || current == null) return;
+    _isBusy = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      final devices = await _client.fetchDevicesOnly();
+      _snapshot = current.copyWith(
+        fetchedAt: DateTime.now(),
+        devices: devices,
+      );
+      await _metaStore.observeDevices(devices.where((d) => d.active));
+    } on RouterException catch (e) {
+      _errorCode = e.code;
+      _errorMessage = e.message;
+      if (e.code == RouterErrorCode.sessionExpired) _snapshot = null;
+    } finally {
+      _isBusy = false;
+      notifyListeners();
+    }
+  }
+
+  /// Fast targeted refresh for Settings tab (~114 KB instead of ~560 KB).
+  Future<void> refreshSettings() async {
+    final current = _snapshot;
+    if (!_client.isLoggedIn || current == null) return;
+    _isBusy = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      final res = await _client.fetchSettingsOnly();
+      _snapshot = current.copyWith(
+        fetchedAt: DateTime.now(),
+        vitals: res.vitals,
+        security: res.security,
+      );
+    } on RouterException catch (e) {
+      _errorCode = e.code;
+      _errorMessage = e.message;
+      if (e.code == RouterErrorCode.sessionExpired) _snapshot = null;
+    } finally {
+      _isBusy = false;
+      notifyListeners();
+    }
+  }
+
   /// Applies a list of audit fixes sequentially, invoking [onProgress] on every step.
   Future<({bool success, int beforeScore, int afterScore, List<AuditFixId> applied})>
       applyFixesWithProgress(
@@ -346,6 +394,7 @@ class RouterController extends ChangeNotifier {
       authMode: patch.authMode ?? current.authMode,
       encryptMode: patch.encryptMode ?? current.encryptMode,
       isolation: patch.isolation ?? current.isolation,
+      broadcastEnabled: patch.broadcastEnabled ?? current.broadcastEnabled,
     );
   }
 

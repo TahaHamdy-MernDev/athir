@@ -152,9 +152,23 @@ OpticalHealth parseOpticalHealth(String html) {
   );
 }
 
+/// Formats uptime seconds into a compact human-readable string (e.g. `2d 4h 12m` / `12m 23s`).
+String formatUptimeSeconds(int totalSeconds) {
+  if (totalSeconds < 0) return '';
+  final days = totalSeconds ~/ 86400;
+  final hours = (totalSeconds % 86400) ~/ 3600;
+  final mins = (totalSeconds % 3600) ~/ 60;
+  final secs = totalSeconds % 60;
+  if (days > 0) return '${days}d ${hours}h ${mins}m';
+  if (hours > 0) return '${hours}h ${mins}m';
+  if (mins > 0) return '${mins}m';
+  return '${secs}s';
+}
+
 /// Parses `/html/ssmp/deviceinfo/deviceinfo.asp`.
 DeviceVitals parseDeviceVitals(String html) {
-  final entries = extractConstructorCalls(html, 'stDevInfo');
+  final stDevInfoEntries = extractConstructorCalls(html, 'stDevInfo');
+  final stDeviceInfoEntries = extractConstructorCalls(html, 'stDeviceInfo');
   var model = 'Huawei HG8145V5';
   var sw = '';
   var hw = '';
@@ -162,8 +176,15 @@ DeviceVitals parseDeviceVitals(String html) {
   int? mem;
   var uptime = '';
 
-  if (entries.isNotEmpty) {
-    final e = entries.first;
+  if (stDeviceInfoEntries.isNotEmpty) {
+    // Real HG8145V5 WE firmware:
+    // stDeviceInfo(domain, Serial, HardwareVersion, SoftwareVersion, ModelName, ...)
+    final e = stDeviceInfoEntries.first;
+    if (e.length > 2) hw = e[2];
+    if (e.length > 3) sw = e[3];
+    if (e.length > 4 && e[4].isNotEmpty) model = e[4];
+  } else if (stDevInfoEntries.isNotEmpty) {
+    final e = stDevInfoEntries.first;
     if (e.length > 1 && e[1].isNotEmpty) model = e[1];
     if (e.length > 3) hw = e[3];
     if (e.length > 4) sw = e[4];
@@ -173,9 +194,15 @@ DeviceVitals parseDeviceVitals(String html) {
       _tryParseInt(extractJsVar(html, 'CpuUsed'));
   mem = _tryParseInt(extractJsVar(html, 'memUsed')) ??
       _tryParseInt(extractJsVar(html, 'MemUsed'));
-  uptime = extractJsVar(html, 'SystemTime') ??
-      extractJsVar(html, 'Uptime') ??
-      '';
+
+  final devUptimeSec = _tryParseInt(extractJsVar(html, 'dev_uptime'));
+  if (devUptimeSec != null && devUptimeSec > 0) {
+    uptime = formatUptimeSeconds(devUptimeSec);
+  } else {
+    uptime = extractJsVar(html, 'Uptime') ??
+        extractJsVar(html, 'SystemTime') ??
+        '';
+  }
 
   return DeviceVitals(
     model: model,
@@ -223,6 +250,8 @@ DeviceVitals parseDeviceVitals(String html) {
           domain.contains('.5') || name.contains('ath4') || domain.endsWith('.5');
       final enabled = entry[2] == '1';
       final ssid = entry[3];
+      // Verified on live HG8145V5: stWlan[4] is wlHide (1 = SSID broadcast visible, 0 = hidden)
+      final broadcastEnabled = entry.length > 4 ? entry[4] != '0' : true;
       final maxDevices =
           (entry.length > 5 ? int.tryParse(entry[5]) : null) ?? 32;
       final beaconType = entry.length > 7 ? entry[7] : '11i';
@@ -249,6 +278,7 @@ DeviceVitals parseDeviceVitals(String html) {
         authMode: beaconType,
         encryptMode: encryptMode,
         isolation: isolation,
+        broadcastEnabled: broadcastEnabled,
       );
 
       if (is5G) {
@@ -499,14 +529,25 @@ List<ConnectedDevice> parseDeviceList(String html) {
 
 /// Parses `/html/bbsp/wlanmacfilter/wlanmacfilter.asp`.
 MacFilterConfig parseMacFilter(String html) {
-  final modeVal = extractJsVar(html, 'FilterMode') ??
-      extractJsVar(html, 'wlanFilterMode') ??
-      '0';
+  final enableFilter = extractJsVar(html, 'enableFilter');
+  final modeVar = extractJsVar(html, 'Mode');
+  final legacyModeVal = extractJsVar(html, 'FilterMode') ??
+      extractJsVar(html, 'wlanFilterMode');
 
   final MacFilterMode mode;
-  if (modeVal == '1' || modeVal.toLowerCase() == 'blacklist') {
+  if (enableFilter != null) {
+    if (enableFilter != '1') {
+      mode = MacFilterMode.off;
+    } else if (modeVar == '1') {
+      mode = MacFilterMode.whitelist;
+    } else {
+      mode = MacFilterMode.blacklist;
+    }
+  } else if (legacyModeVal == '1' ||
+      legacyModeVal?.toLowerCase() == 'blacklist') {
     mode = MacFilterMode.blacklist;
-  } else if (modeVal == '2' || modeVal.toLowerCase() == 'whitelist') {
+  } else if (legacyModeVal == '2' ||
+      legacyModeVal?.toLowerCase() == 'whitelist') {
     mode = MacFilterMode.whitelist;
   } else {
     mode = MacFilterMode.off;
@@ -520,9 +561,15 @@ MacFilterConfig parseMacFilter(String html) {
 
   for (final entry in filterEntries) {
     if (entry.isEmpty) continue;
-    final candidate = entry.first.contains(':')
-        ? entry.first
-        : (entry.length > 1 ? entry[1] : '');
+    // Real HG8145V5 WE firmware: stMacFilter(domain, SSIDName, DeviceName, MACAddress)
+    String candidate = '';
+    if (entry.length > 3 && entry[3].contains(':')) {
+      candidate = entry[3];
+    } else if (entry.first.contains(':')) {
+      candidate = entry.first;
+    } else if (entry.length > 1 && entry[1].contains(':')) {
+      candidate = entry[1];
+    }
     final mac = candidate.toUpperCase();
     if (mac.contains(':') && !entries.contains(mac)) {
       entries.add(mac);
@@ -530,4 +577,20 @@ MacFilterConfig parseMacFilter(String html) {
   }
 
   return MacFilterConfig(mode: mode, entries: entries);
+}
+
+/// Extracts all `stMacFilter` domain paths matching [mac] for exact `del.cgi` removal.
+List<String> extractMacFilterDomains(String html, String mac) {
+  final target = mac.toUpperCase();
+  final domains = <String>[];
+  final filterEntries = <List<String>>[
+    ...extractConstructorCalls(html, 'stMacFilter'),
+    ...extractConstructorCalls(html, 'stFilter'),
+  ];
+  for (final entry in filterEntries) {
+    if (entry.length > 3 && entry[3].toUpperCase() == target) {
+      domains.add(entry[0]);
+    }
+  }
+  return domains;
 }

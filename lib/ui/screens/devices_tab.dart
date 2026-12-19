@@ -89,7 +89,7 @@ class _DevicesTabState extends State<DevicesTab> {
     return RefreshIndicator(
       color: AthirColors.accent,
       backgroundColor: AthirColors.surface,
-      onRefresh: c.refresh,
+      onRefresh: c.refreshDevices,
       child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
         children: [
@@ -1093,8 +1093,15 @@ class DeviceHistoryScreen extends StatelessWidget {
       builder: (context, _) {
         final activeMacs =
             controller.activeDevices.map((d) => d.mac.toUpperCase()).toSet();
-        final pastDevices =
-            controller.metaStore.getHistorySorted(excludeMacs: activeMacs);
+        final routerOffline = (controller.snapshot?.devices ?? const [])
+            .where((d) => !d.active && !activeMacs.contains(d.mac.toUpperCase()))
+            .toList();
+        final routerOfflineMacs =
+            routerOffline.map((d) => d.mac.toUpperCase()).toSet();
+        final localPast = controller.metaStore.getHistorySorted(
+          excludeMacs: {...activeMacs, ...routerOfflineMacs},
+        );
+        final isEmpty = routerOffline.isEmpty && localPast.isEmpty;
 
         return Scaffold(
           body: SafeArea(
@@ -1103,7 +1110,7 @@ class DeviceHistoryScreen extends StatelessWidget {
               children: [
                 AthirBackBar(
                   parentLabel: AthirStrings.tr('الأجهزة', 'Devices'),
-                  trailing: pastDevices.isEmpty
+                  trailing: localPast.isEmpty
                       ? null
                       : TextButton(
                           onPressed: controller.clearDeviceHistory,
@@ -1131,8 +1138,8 @@ class DeviceHistoryScreen extends StatelessWidget {
                       const SizedBox(height: 4),
                       Text(
                         AthirStrings.tr(
-                          'الأجهزة التي اتصلت سابقاً وغير متصلة الآن.',
-                          'Previously connected devices that are currently offline.',
+                          'الأجهزة غير المتصلة حالياً من الراوتر وسجل التطبيق.',
+                          'Offline devices reported by the router and local history.',
                         ),
                         style: TextStyle(
                           fontSize: 14,
@@ -1140,7 +1147,7 @@ class DeviceHistoryScreen extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 20),
-                      if (pastDevices.isEmpty)
+                      if (isEmpty)
                         AthirCard(
                           padding: const EdgeInsets.all(24),
                           child: Center(
@@ -1155,13 +1162,115 @@ class DeviceHistoryScreen extends StatelessWidget {
                               ),
                             ),
                           ),
-                        )
-                      else
+                        ),
+                      if (routerOffline.isNotEmpty) ...[
+                        AthirSectionHeader(
+                          title: AthirStrings.tr(
+                            'غير متصلة (من الراوتر)',
+                            'Offline (from router)',
+                          ),
+                          count: routerOffline.length,
+                          badgeColor: AthirColors.textMuted,
+                        ),
+                        const SizedBox(height: 10),
                         AthirCard(
                           padding: EdgeInsets.zero,
                           child: Column(
                             children: [
-                              for (var i = 0; i < pastDevices.length; i++) ...[
+                              for (var i = 0; i < routerOffline.length; i++) ...[
+                                if (i > 0) const Divider(height: 1),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 14,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        width: 38,
+                                        height: 38,
+                                        decoration: BoxDecoration(
+                                          color: AthirColors.surfaceElevated,
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                        ),
+                                        child: Icon(
+                                          Icons.router_outlined,
+                                          size: 19,
+                                          color: AthirColors.textMuted,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              controller.displayNameForDevice(
+                                                routerOffline[i],
+                                              ),
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 14,
+                                                fontWeight: FontWeight.w600,
+                                                color: AthirColors.textPrimary,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              '${AthirStrings.connectionTypeLabel(routerOffline[i].connectionType)}${routerOffline[i].ip.isNotEmpty ? ' · ${routerOffline[i].ip}' : ''}',
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                color: AthirColors.textMuted,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Directionality(
+                                              textDirection: TextDirection.ltr,
+                                              child: Text(
+                                                routerOffline[i].mac,
+                                                style: AthirTheme.mono(
+                                                  size: 11,
+                                                  color: AthirColors.textMuted,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      AthirPill(
+                                        label: AthirStrings.tr(
+                                          'أوفلاين',
+                                          'Offline',
+                                        ),
+                                        color: AthirColors.textMuted,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+                      ],
+                      if (localPast.isNotEmpty) ...[
+                        AthirSectionHeader(
+                          title: AthirStrings.tr(
+                            'سجل التطبيق المحلي',
+                            'Local app history',
+                          ),
+                          count: localPast.length,
+                          badgeColor: AthirColors.accent,
+                        ),
+                        const SizedBox(height: 10),
+                        AthirCard(
+                          padding: EdgeInsets.zero,
+                          child: Column(
+                            children: [
+                              for (var i = 0; i < localPast.length; i++) ...[
                                 if (i > 0) const Divider(height: 1),
                                 Padding(
                                   padding: const EdgeInsets.symmetric(
@@ -1192,7 +1301,7 @@ class DeviceHistoryScreen extends StatelessWidget {
                                           children: [
                                             Text(
                                               controller.displayNameForHistory(
-                                                pastDevices[i],
+                                                localPast[i],
                                               ),
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
@@ -1204,7 +1313,7 @@ class DeviceHistoryScreen extends StatelessWidget {
                                             ),
                                             const SizedBox(height: 2),
                                             Text(
-                                              '${AthirStrings.connectionTypeLabel(pastDevices[i].lastConnectionType)} · ${AthirStrings.relativeTime(pastDevices[i].lastSeenAt)}',
+                                              '${AthirStrings.connectionTypeLabel(localPast[i].lastConnectionType)} · ${AthirStrings.relativeTime(localPast[i].lastSeenAt)}',
                                               style: TextStyle(
                                                 fontSize: 12,
                                                 color: AthirColors.textMuted,
@@ -1214,7 +1323,7 @@ class DeviceHistoryScreen extends StatelessWidget {
                                             Directionality(
                                               textDirection: TextDirection.ltr,
                                               child: Text(
-                                                pastDevices[i].mac,
+                                                localPast[i].mac,
                                                 style: AthirTheme.mono(
                                                   size: 11,
                                                   color: AthirColors.textMuted,
@@ -1231,6 +1340,7 @@ class DeviceHistoryScreen extends StatelessWidget {
                             ],
                           ),
                         ),
+                      ],
                     ],
                   ),
                 ),

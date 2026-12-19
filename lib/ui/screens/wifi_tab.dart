@@ -28,6 +28,7 @@ class _WifiTabState extends State<WifiTab> {
   WifiBandScope _scope = WifiBandScope.all;
   bool _obscurePassword = true;
   bool _isolation = false;
+  bool _hideSsid = false;
   int _maxDevices = 16;
 
   final TextEditingController _ssidController = TextEditingController();
@@ -45,12 +46,14 @@ class _WifiTabState extends State<WifiTab> {
       _ssidController.text = sameSsid ? snap.band5.ssid : '';
       _passController.text = samePass ? (snap.band5.wpaKey ?? '') : '';
       _isolation = snap.band5.isolation && snap.band24.isolation;
+      _hideSsid = !snap.band5.broadcastEnabled && !snap.band24.broadcastEnabled;
       _maxDevices = snap.band5.maxAssociatedDevices.clamp(1, 32);
     } else {
       final cfg = _scope == WifiBandScope.band5 ? snap.band5 : snap.band24;
       _ssidController.text = cfg.ssid;
       _passController.text = cfg.wpaKey ?? '';
       _isolation = cfg.isolation;
+      _hideSsid = !cfg.broadcastEnabled;
       _maxDevices = cfg.maxAssociatedDevices.clamp(1, 32);
     }
   }
@@ -141,6 +144,7 @@ class _WifiTabState extends State<WifiTab> {
           ssid: ssid.isNotEmpty ? ssid : null,
           wpaKey: pass.isNotEmpty ? pass : null,
           isolation: _isolation,
+          broadcastEnabled: !_hideSsid,
           maxAssociatedDevices: _maxDevices,
         ),
       );
@@ -151,6 +155,7 @@ class _WifiTabState extends State<WifiTab> {
           ssid: ssid,
           wpaKey: pass.isNotEmpty ? pass : null,
           isolation: _isolation,
+          broadcastEnabled: !_hideSsid,
           maxAssociatedDevices: _maxDevices,
         ),
       );
@@ -361,11 +366,40 @@ class _WifiTabState extends State<WifiTab> {
                       ],
                       const SizedBox(height: 18),
 
-                      // AP Isolation & Max devices card
+                      // Hide SSID, AP Isolation & Max devices card
                       AthirCard(
                         padding: EdgeInsets.zero,
                         child: Column(
                           children: [
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 10,
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      AthirStrings.tr(
+                                        'إخفاء اسم الشبكة',
+                                        'Hide network name (SSID)',
+                                      ),
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w500,
+                                        color: AthirColors.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  Switch(
+                                    value: _hideSsid,
+                                    onChanged: (v) =>
+                                        setState(() => _hideSsid = v),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const Divider(height: 1),
                             Padding(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 14,

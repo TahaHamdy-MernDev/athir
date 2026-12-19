@@ -184,7 +184,7 @@ class SettingsTab extends StatelessWidget {
                                     ),
                                     onPressed: controller.isBusy
                                         ? null
-                                        : controller.refresh,
+                                        : controller.refreshSettings,
                                     icon: controller.isBusy
                                         ? const SizedBox(
                                             width: 18,

@@ -502,6 +502,26 @@ class HuaweiHg8145v5Client {
     }
   }
 
+  /// Fetches ONLY connected devices (`GetLanUserDevInfo.asp`, ~8 KB — ~40x faster than full snapshot).
+  Future<List<ConnectedDevice>> fetchDevicesOnly() async {
+    final html = await _authenticatedGet('/html/bbsp/common/GetLanUserDevInfo.asp');
+    return parseDeviceList(html);
+  }
+
+  /// Fetches ONLY router vitals, firewall, and NTP (~114 KB instead of ~560 KB).
+  Future<({DeviceVitals vitals, SystemSecurityState security})> fetchSettingsOnly() async {
+    final deviceHtml = await _authenticatedGet('/html/ssmp/deviceinfo/deviceinfo.asp');
+    final firewallHtml = await _fastSafeGet('/html/bbsp/firewalllevel/firewalllevel.asp');
+    final sntpHtml = await _fastSafeGet('/html/ssmp/sntp/sntp_tedata.asp');
+    return (
+      vitals: parseDeviceVitals(deviceHtml),
+      security: parseSecurityAndTime(
+        firewallHtml: firewallHtml,
+        sntpHtml: sntpHtml,
+      ),
+    );
+  }
+
   Future<void> updateWifi({
     required WifiBand band,
     required WifiPatch patch,
@@ -519,9 +539,10 @@ class HuaweiHg8145v5Client {
       final pagePath = band == WifiBand.band5
           ? '/html/amp/wlanbasic/WlanBasic.asp?5G'
           : '/html/amp/wlanbasic/WlanBasic.asp?2G';
-      // Always fetch a fresh page token right before set.cgi to avoid stale CSRF.
-      _pageTokens.remove(pagePath);
-      final token = await _getCsrfToken(creds, pagePath);
+      // Reuse cached hwonttoken from WlanBasic (2G and 5G return identical 302 KB pages).
+      final cached2g = _pageTokens.remove('/html/amp/wlanbasic/WlanBasic.asp?2G');
+      final cached5g = _pageTokens.remove('/html/amp/wlanbasic/WlanBasic.asp?5G');
+      final token = cached5g ?? cached2g ?? await _getCsrfToken(creds, pagePath);
       final ssidIndex = band == WifiBand.band5 ? 5 : 1;
       final wlanDomain =
           'InternetGatewayDevice.LANDevice.1.WLANConfiguration.$ssidIndex';
@@ -529,7 +550,8 @@ class HuaweiHg8145v5Client {
       final fields = <String, String>{
         'y.Enable': '1',
         'y.SSID': patch.ssid ?? current.ssid,
-        'y.SSIDAdvertisementEnabled': '1',
+        'y.SSIDAdvertisementEnabled':
+            (patch.broadcastEnabled ?? current.broadcastEnabled) ? '1' : '0',
         'y.WMMEnable': '1',
         'y.X_HW_AssociateNum':
             '${patch.maxAssociatedDevices ?? current.maxAssociatedDevices}',
@@ -580,8 +602,10 @@ class HuaweiHg8145v5Client {
 
     await _runExclusive(() async {
       const pagePath = '/html/amp/wlanadv/WlanAdvance.asp?5G';
-      _pageTokens.remove(pagePath);
-      final token = await _getCsrfToken(creds, pagePath);
+      // Reuse cached token from wlanadvance_com_api.asp if available.
+      final token = _pageTokens.remove(pagePath) ??
+          _pageTokens.remove('/html/amp/wlanadv/wlanadvance_com_api.asp') ??
+          await _getCsrfToken(creds, pagePath);
       const wlanDomain = 'InternetGatewayDevice.LANDevice.1.WLANConfiguration.5';
       final fields = <String, String>{
         'y.Channel': '0',
@@ -613,7 +637,6 @@ class HuaweiHg8145v5Client {
 
     await _runExclusive(() async {
       const pagePath = '/html/ssmp/sntp/sntp_tedata.asp';
-      _pageTokens.remove(pagePath);
       final token = await _getCsrfToken(creds, pagePath);
       final fields = <String, String>{
         'x.Enable': enabled ? '1' : '0',
@@ -651,10 +674,9 @@ class HuaweiHg8145v5Client {
 
     await _runExclusive(() async {
       const pagePath = '/html/bbsp/firewalllevel/firewalllevel.asp';
-      _pageTokens.remove(pagePath);
       final token = await _getCsrfToken(creds, pagePath);
       final fields = <String, String>{
-        'x.X_HW_FirewallLevel': enabled ? 'Medium' : 'Disabled',
+        'x.X_HW_FirewallLevel': enabled ? 'Medium' : 'Disable',
       };
 
       final res = await _sendRequest(
@@ -799,16 +821,28 @@ class HuaweiHg8145v5Client {
           }
         }
       } else {
-        _pageTokens.remove(pagePath);
-        final token = await _getCsrfToken(creds, pagePath);
+        // Live HG8145V5 wlanmacfilter.asp deletes by exact instance domain path(s).
+        final listRes = await _sendRequest(
+          creds: creds,
+          method: 'GET',
+          path: pagePath,
+          cookieHeader: _cookieHeader,
+        );
+        final token = extractOntToken(listRes.body) ??
+            await _fetchRandToken(creds);
+        final domains = extractMacFilterDomains(listRes.body, normalizedMac);
+        if (domains.isEmpty) {
+          _lastActiveAt = DateTime.now();
+          return;
+        }
+        final params = <String, String>{
+          for (final d in domains) d: '',
+        };
         final res = await _sendRequest(
           creds: creds,
           method: 'POST',
-          path: '/html/bbsp/wlanmacfilter/del.cgi?x=InternetGatewayDevice.X_HW_Security.WLANMacFilter&RequestFile=html/bbsp/wlanmacfilter/wlanmacfilter.asp',
-          body: _encodeHuaweiForm(
-            {'x.SourceMACAddress': normalizedMac},
-            token,
-          ),
+          path: '/html/bbsp/wlanmacfilter/del.cgi?RequestFile=html/bbsp/wlanmacfilter/wlanmacfilter.asp',
+          body: _encodeHuaweiForm(params, token),
           contentType: 'application/x-www-form-urlencoded',
           cookieHeader: _cookieHeader,
           refererPath: pagePath,

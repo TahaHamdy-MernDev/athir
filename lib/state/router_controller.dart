@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/l10n/app_strings.dart';
+import '../core/theme/app_theme.dart';
 import '../core/services/device_network_service.dart';
 import '../core/storage/credentials_store.dart';
 import '../core/storage/device_meta_store.dart';
@@ -24,6 +26,8 @@ class RouterController extends ChangeNotifier {
   final DeviceMetaStore _metaStore;
   final DeviceNetworkService _networkService;
 
+  Locale _locale = const Locale('ar');
+  ThemeMode _themeMode = ThemeMode.dark;
   bool _isInitialized = false;
   bool _isBusy = false;
   bool _rememberCredentials = true;
@@ -35,6 +39,9 @@ class RouterController extends ChangeNotifier {
   String? _errorMessage;
   RouterErrorCode? _errorCode;
 
+  Locale get locale => _locale;
+  ThemeMode get themeMode => _themeMode;
+  bool get isDark => _themeMode != ThemeMode.light;
   bool get isInitialized => _isInitialized;
   bool get isBusy => _isBusy;
   bool get isConnected => _client.isLoggedIn && _snapshot != null;
@@ -68,7 +75,15 @@ class RouterController extends ChangeNotifier {
     if (custom != null && custom.isNotEmpty) return custom;
     final host = device.hostname.trim();
     if (host.isNotEmpty && host != '--') return host;
-    return 'جهاز غير معروف';
+    return AthirStrings.tr('جهاز غير معروف', 'Unknown device');
+  }
+
+  String displayNameForHistory(DeviceHistoryEntry entry) {
+    final custom = _metaStore.getCustomName(entry.mac);
+    if (custom != null && custom.isNotEmpty) return custom;
+    final host = entry.lastHostname.trim();
+    if (host.isNotEmpty && host != '--') return host;
+    return AthirStrings.tr('جهاز غير معروف', 'Unknown device');
   }
 
   String displayNameForBlockedMac(String mac) {
@@ -78,10 +93,18 @@ class RouterController extends ChangeNotifier {
     if (meta?.savedName != null && meta!.savedName!.isNotEmpty) {
       return meta.savedName!;
     }
-    return 'جهاز غير معروف';
+    return AthirStrings.tr('جهاز غير معروف', 'Unknown device');
   }
 
   Future<void> init() async {
+    final code = await _store.loadLocaleCode();
+    _locale = Locale(code == 'en' ? 'en' : 'ar');
+    AthirStrings.isEn = _locale.languageCode == 'en';
+
+    final themeCode = await _store.loadThemeModeCode();
+    _themeMode = themeCode == 'light' ? ThemeMode.light : ThemeMode.dark;
+    AthirColors.isDark = _themeMode != ThemeMode.light;
+
     await _metaStore.load();
     final loaded = await _store.loadCredentials();
     _savedCredentials = loaded.creds;
@@ -95,6 +118,45 @@ class RouterController extends ChangeNotifier {
     }
 
     _isInitialized = true;
+    notifyListeners();
+  }
+
+  Future<void> setLocale(Locale next) async {
+    if (_locale.languageCode == next.languageCode) return;
+    _locale = next;
+    AthirStrings.isEn = next.languageCode == 'en';
+    await _store.saveLocaleCode(next.languageCode);
+    notifyListeners();
+  }
+
+  Future<void> setThemeMode(ThemeMode mode) async {
+    if (_themeMode == mode) return;
+    _themeMode = mode;
+    AthirColors.isDark = mode != ThemeMode.light;
+    await _store.saveThemeModeCode(mode == ThemeMode.light ? 'light' : 'dark');
+    notifyListeners();
+  }
+
+  Future<bool> rebootRouter() async {
+    _isBusy = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      await _client.rebootRouter();
+      _snapshot = null;
+      return true;
+    } on RouterException catch (e) {
+      _errorCode = e.code;
+      _errorMessage = e.message;
+      return false;
+    } finally {
+      _isBusy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> clearDeviceHistory() async {
+    await _metaStore.clearHistory();
     notifyListeners();
   }
 
@@ -124,8 +186,8 @@ class RouterController extends ChangeNotifier {
         forceOverrideLockoutGuard: forceOverrideLockoutGuard,
       );
       _snapshot = await _client.fetchSnapshot();
-      await _metaStore.observeMacs(
-        _snapshot!.devices.where((d) => d.active).map((d) => d.mac),
+      await _metaStore.observeDevices(
+        _snapshot!.devices.where((d) => d.active),
       );
       _savedCredentials = creds;
       _rememberCredentials = remember;
@@ -154,8 +216,8 @@ class RouterController extends ChangeNotifier {
 
     try {
       _snapshot = await _client.fetchSnapshot();
-      await _metaStore.observeMacs(
-        _snapshot!.devices.where((d) => d.active).map((d) => d.mac),
+      await _metaStore.observeDevices(
+        _snapshot!.devices.where((d) => d.active),
       );
     } on RouterException catch (e) {
       _errorCode = e.code;
@@ -194,9 +256,9 @@ class RouterController extends ChangeNotifier {
           label: labelForFix(id),
           status: FixStepStatus.waiting,
         ),
-      const AuditFixStep(
+      AuditFixStep(
         id: null,
-        label: 'حفظ إعدادات الراوتر',
+        label: AthirStrings.tr('حفظ إعدادات الراوتر', 'Saving router settings'),
         status: FixStepStatus.waiting,
       ),
     ];

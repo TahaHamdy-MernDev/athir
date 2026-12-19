@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../router/router_models.dart';
+
 class BlockedDeviceMeta {
   const BlockedDeviceMeta({
     required this.mac,
@@ -33,18 +35,64 @@ class BlockedDeviceMeta {
   }
 }
 
-/// Local-only metadata store for device nicknames, known/new tracking, and block history.
+class DeviceHistoryEntry {
+  const DeviceHistoryEntry({
+    required this.mac,
+    required this.lastSeenAt,
+    this.lastIp = '',
+    this.lastHostname = '',
+    this.lastConnectionType = DeviceConnectionType.wifi24,
+  });
+
+  final String mac;
+  final DateTime lastSeenAt;
+  final String lastIp;
+  final String lastHostname;
+  final DeviceConnectionType lastConnectionType;
+
+  Map<String, dynamic> toJson() => {
+        'mac': mac,
+        'lastSeenAt': lastSeenAt.toIso8601String(),
+        'lastIp': lastIp,
+        'lastHostname': lastHostname,
+        'lastConnectionType': lastConnectionType.name,
+      };
+
+  static DeviceHistoryEntry? fromJson(Map<String, dynamic> map) {
+    final mac = map['mac'] as String?;
+    final rawDate = map['lastSeenAt'] as String?;
+    if (mac == null || rawDate == null) return null;
+    final parsed = DateTime.tryParse(rawDate);
+    if (parsed == null) return null;
+    final rawType = map['lastConnectionType'] as String? ?? '';
+    final type = DeviceConnectionType.values.firstWhere(
+      (e) => e.name == rawType,
+      orElse: () => DeviceConnectionType.wifi24,
+    );
+    return DeviceHistoryEntry(
+      mac: mac.toUpperCase(),
+      lastSeenAt: parsed,
+      lastIp: map['lastIp'] as String? ?? '',
+      lastHostname: map['lastHostname'] as String? ?? '',
+      lastConnectionType: type,
+    );
+  }
+}
+
+/// Local-only metadata store for device nicknames, known/new tracking, history, and block history.
 class DeviceMetaStore {
   static const _keyInitialized = 'athir_meta_initialized';
   static const _keyKnownMacs = 'athir_known_macs';
   static const _keyFirstSeen = 'athir_first_seen_map';
   static const _keyCustomNames = 'athir_custom_names_map';
   static const _keyBlockedMeta = 'athir_blocked_meta_map';
+  static const _keyHistory = 'athir_device_history_map';
 
   Set<String> knownMacs = {};
   Map<String, DateTime> firstSeenAt = {};
   Map<String, String> customNames = {};
   Map<String, BlockedDeviceMeta> blockedMeta = {};
+  Map<String, DeviceHistoryEntry> history = {};
   bool _hasBaseline = false;
 
   Future<void> load() async {
@@ -86,40 +134,55 @@ class DeviceMetaStore {
       if (decoded is Map<String, dynamic>) {
         for (final e in decoded.entries) {
           if (e.value is Map<String, dynamic>) {
-            final meta = BlockedDeviceMeta.fromJson(e.value as Map<String, dynamic>);
+            final meta =
+                BlockedDeviceMeta.fromJson(e.value as Map<String, dynamic>);
             if (meta != null) blockedMeta[e.key.toUpperCase()] = meta;
+          }
+        }
+      }
+    }
+
+    final rawHistory = prefs.getString(_keyHistory);
+    history = {};
+    if (rawHistory != null && rawHistory.isNotEmpty) {
+      final decoded = jsonDecode(rawHistory);
+      if (decoded is Map<String, dynamic>) {
+        for (final e in decoded.entries) {
+          if (e.value is Map<String, dynamic>) {
+            final entry =
+                DeviceHistoryEntry.fromJson(e.value as Map<String, dynamic>);
+            if (entry != null) history[e.key.toUpperCase()] = entry;
           }
         }
       }
     }
   }
 
-  /// Records currently connected MACs. On very first connection, establishes baseline
-  /// so existing household devices aren't all flagged as "new".
-  Future<void> observeMacs(Iterable<String> macs) async {
+  /// Records currently connected devices for new/known tracking and local Device History.
+  Future<void> observeDevices(Iterable<ConnectedDevice> devices) async {
     final now = DateTime.now();
-    var dirty = false;
+    final activeList = devices.toList();
+    if (activeList.isEmpty) return;
 
-    final normalized = macs.map((m) => m.toUpperCase()).toList();
-    if (!_hasBaseline && normalized.isNotEmpty) {
-      knownMacs.addAll(normalized);
-      for (final mac in normalized) {
-        firstSeenAt.putIfAbsent(mac, () => now);
-      }
+    final normalizedMacs = activeList.map((d) => d.mac.toUpperCase()).toList();
+    if (!_hasBaseline) {
+      knownMacs.addAll(normalizedMacs);
       _hasBaseline = true;
-      dirty = true;
-    } else {
-      for (final mac in normalized) {
-        if (!firstSeenAt.containsKey(mac)) {
-          firstSeenAt[mac] = now;
-          dirty = true;
-        }
-      }
     }
 
-    if (dirty) {
-      await _persist();
+    for (final d in activeList) {
+      final mac = d.mac.toUpperCase();
+      firstSeenAt.putIfAbsent(mac, () => now);
+      history[mac] = DeviceHistoryEntry(
+        mac: mac,
+        lastSeenAt: now,
+        lastIp: d.ip,
+        lastHostname: d.hostname,
+        lastConnectionType: d.connectionType,
+      );
     }
+
+    await _persist();
   }
 
   bool isNewDevice(String mac) {
@@ -131,6 +194,20 @@ class DeviceMetaStore {
   String? getCustomName(String mac) => customNames[mac.toUpperCase()];
 
   BlockedDeviceMeta? getBlockedMeta(String mac) => blockedMeta[mac.toUpperCase()];
+
+  List<DeviceHistoryEntry> getHistorySorted({Set<String> excludeMacs = const {}}) {
+    final upperExcluded = excludeMacs.map((e) => e.toUpperCase()).toSet();
+    final list = history.values
+        .where((e) => !upperExcluded.contains(e.mac.toUpperCase()))
+        .toList();
+    list.sort((a, b) => b.lastSeenAt.compareTo(a.lastSeenAt));
+    return list;
+  }
+
+  Future<void> clearHistory() async {
+    history.clear();
+    await _persist();
+  }
 
   Future<void> markKnown(String mac) async {
     final key = mac.toUpperCase();
@@ -178,6 +255,10 @@ class DeviceMetaStore {
     await prefs.setString(
       _keyBlockedMeta,
       jsonEncode(blockedMeta.map((k, v) => MapEntry(k, v.toJson()))),
+    );
+    await prefs.setString(
+      _keyHistory,
+      jsonEncode(history.map((k, v) => MapEntry(k, v.toJson()))),
     );
   }
 }

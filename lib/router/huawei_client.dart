@@ -673,6 +673,41 @@ class HuaweiHg8145v5Client {
     });
   }
 
+  Future<void> rebootRouter() async {
+    final creds = _credentials;
+    if (creds == null) {
+      throw const RouterException(RouterErrorCode.sessionExpired, 'Not authenticated.');
+    }
+
+    await _runExclusive(() async {
+      const pagePath = '/html/ssmp/reset/reset.asp';
+      _pageTokens.remove(pagePath);
+      final token = await _getCsrfToken(creds, pagePath);
+      final res = await _sendRequest(
+        creds: creds,
+        method: 'POST',
+        path: '/html/ssmp/reset/set.cgi?x=InternetGatewayDevice.X_HW_DEBUG.SMP.DM.ResetBoard&RequestFile=html/ssmp/reset/reset.asp',
+        body: _encodeHuaweiForm(const {}, token),
+        contentType: 'application/x-www-form-urlencoded',
+        cookieHeader: _cookieHeader,
+        refererPath: pagePath,
+        retriesLeft: 0,
+        forceCloseConnection: true,
+      );
+      if (res.statusCode >= 400) {
+        throw RouterException(
+          RouterErrorCode.applyFailed,
+          'Failed to reboot router (HTTP ${res.statusCode}).',
+          statusCode: res.statusCode,
+        );
+      }
+      _cookieHeader = null;
+      _lastActiveAt = null;
+      _pageTokens.clear();
+      _resetSharedClient();
+    });
+  }
+
   Future<void> setFirewallMedium() => setFirewallEnabled(enabled: true);
 
   Future<void> applyAuditFix(AuditFixId fixId, RouterSnapshot current) async {

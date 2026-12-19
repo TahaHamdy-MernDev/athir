@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
 
 /// Athir geometric concentric signal logo rendered natively via CustomPainter.
@@ -96,8 +97,8 @@ class AthirTopBar extends StatelessWidget {
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'أثير',
+              Text(
+                AthirStrings.appName,
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
@@ -107,7 +108,7 @@ class AthirTopBar extends StatelessWidget {
               if (subtitle != null)
                 Text(
                   subtitle!,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     color: AthirColors.textMuted,
                   ),
@@ -144,7 +145,7 @@ class AthirBackBar extends StatelessWidget {
             icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 16),
             label: Text(
               parentLabel,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w500,
                 color: AthirColors.textMuted,
@@ -169,15 +170,15 @@ class AthirCard extends StatelessWidget {
     super.key,
     required this.child,
     this.padding = const EdgeInsets.all(16),
-    this.color = AthirColors.surface,
-    this.borderColor = AthirColors.border,
+    this.color,
+    this.borderColor,
     this.onTap,
   });
 
   final Widget child;
   final EdgeInsetsGeometry padding;
-  final Color color;
-  final Color borderColor;
+  final Color? color;
+  final Color? borderColor;
   final VoidCallback? onTap;
 
   @override
@@ -185,9 +186,9 @@ class AthirCard extends StatelessWidget {
     final content = Container(
       padding: padding,
       decoration: BoxDecoration(
-        color: color,
+        color: color ?? AthirColors.surface,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: borderColor, width: 1),
+        border: Border.all(color: borderColor ?? AthirColors.border, width: 1),
       ),
       child: child,
     );
@@ -226,7 +227,7 @@ class AthirSectionHeader extends StatelessWidget {
       children: [
         Text(
           title,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w600,
             color: AthirColors.textMuted,
@@ -327,21 +328,21 @@ class AthirBandScopeToggle extends StatelessWidget {
         children: [
           Expanded(
             child: _SegmentItem(
-              label: 'الكل',
+              label: AthirStrings.tr('الكل', 'All'),
               selected: scope == WifiBandScope.all,
               onTap: () => onChanged(WifiBandScope.all),
             ),
           ),
           Expanded(
             child: _SegmentItem(
-              label: '5 جيجا',
+              label: AthirStrings.tr('5 جيجا', '5 GHz'),
               selected: scope == WifiBandScope.band5,
               onTap: () => onChanged(WifiBandScope.band5),
             ),
           ),
           Expanded(
             child: _SegmentItem(
-              label: '2.4 جيجا',
+              label: AthirStrings.tr('2.4 جيجا', '2.4 GHz'),
               selected: scope == WifiBandScope.band24,
               onTap: () => onChanged(WifiBandScope.band24),
             ),

@@ -7,6 +7,7 @@ class CredentialsStore {
   static const _keyHost = 'router_host';
   static const _keyUseHttps = 'router_use_https';
   static const _keyLocale = 'app_locale';
+  static const _keyThemeMode = 'app_theme_mode';
   static const _keyRemember = 'remember_credentials';
   static const _keyUser = 'router_username';
   static const _keyPass = 'router_password';
@@ -21,6 +22,16 @@ class CredentialsStore {
   Future<void> saveLocaleCode(String code) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_keyLocale, code);
+  }
+
+  Future<String> loadThemeModeCode() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_keyThemeMode) ?? 'dark';
+  }
+
+  Future<void> saveThemeModeCode(String code) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_keyThemeMode, code);
   }
 
   Future<({RouterCredentials? creds, bool remember})> loadCredentials() async {

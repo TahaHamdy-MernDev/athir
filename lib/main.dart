@@ -42,9 +42,11 @@ class _AthirAppState extends State<AthirApp> {
         return MaterialApp(
           debugShowCheckedModeBanner: false,
           title: AthirStrings.appName,
-          theme: AthirTheme.dark(),
-          locale: const Locale('ar'),
-          supportedLocales: const [Locale('ar')],
+          theme: AthirTheme.light(),
+          darkTheme: AthirTheme.dark(),
+          themeMode: _controller.themeMode,
+          locale: _controller.locale,
+          supportedLocales: const [Locale('ar'), Locale('en')],
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
           home: !_controller.isInitialized
               ? const Scaffold(

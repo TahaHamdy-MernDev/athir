@@ -1,28 +1,44 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Athir (أثير) dark obsidian brand palette — extracted directly from Athir Brand Identity v2.
+/// Athir (أثير) brand palette supporting both Dark Obsidian (default) and Clean Light mode.
 class AthirColors {
-  static const bg = Color(0xFF0F1114);
-  static const surface = Color(0xFF16181C);
-  static const surfaceElevated = Color(0xFF20242A);
-  static const border = Color(0xFF2B3038);
+  static bool isDark = true;
+
+  static Color get bg =>
+      isDark ? const Color(0xFF0F1114) : const Color(0xFFF4F6F8);
+  static Color get surface =>
+      isDark ? const Color(0xFF16181C) : const Color(0xFFFFFFFF);
+  static Color get surfaceElevated =>
+      isDark ? const Color(0xFF20242A) : const Color(0xFFEDF0F4);
+  static Color get border =>
+      isDark ? const Color(0xFF2B3038) : const Color(0xFFDCE1E7);
 
   static const accent = Color(0xFF2A9D8F);
-  static const accentSoft = Color(0x262A9D8F); // 15% opacity
-  static const onAccent = Color(0xFF0A1514);
+  static const accentSoft = Color(0x262A9D8F);
+  static Color get onAccent =>
+      isDark ? const Color(0xFF0A1514) : const Color(0xFFFFFFFF);
 
-  static const textPrimary = Color(0xFFECEEF1);
-  static const textMuted = Color(0xFF9AA1AB);
+  static Color get textPrimary =>
+      isDark ? const Color(0xFFECEEF1) : const Color(0xFF14181F);
+  static Color get textMuted =>
+      isDark ? const Color(0xFF9AA1AB) : const Color(0xFF5D6673);
 
-  static const success = Color(0xFF4CAF8A);
-  static const successSoft = Color(0x224CAF8A);
+  static Color get success =>
+      isDark ? const Color(0xFF4CAF8A) : const Color(0xFF1D7F5D);
+  static Color get successSoft =>
+      isDark ? const Color(0x224CAF8A) : const Color(0x1E1D7F5D);
 
-  static const warning = Color(0xFFD9A441);
-  static const warningSoft = Color(0x22D9A441);
+  static Color get warning =>
+      isDark ? const Color(0xFFD9A441) : const Color(0xFFB37A14);
+  static Color get warningSoft =>
+      isDark ? const Color(0x22D9A441) : const Color(0x1FB37A14);
 
-  static const danger = Color(0xFFD96B6B);
-  static const dangerBg = Color(0xFF1A0D0D);
-  static const dangerBorder = Color(0x55D96B6B);
+  static Color get danger =>
+      isDark ? const Color(0xFFD96B6B) : const Color(0xFFC23B3B);
+  static Color get dangerBg =>
+      isDark ? const Color(0xFF1A0D0D) : const Color(0xFFFDF2F2);
+  static Color get dangerBorder =>
+      isDark ? const Color(0x55D96B6B) : const Color(0x44C23B3B);
 }
 
 class AthirTheme {
@@ -32,83 +48,99 @@ class AthirTheme {
   static TextStyle mono({
     double size = 13,
     FontWeight weight = FontWeight.w500,
-    Color color = AthirColors.textPrimary,
+    Color? color,
   }) {
     return TextStyle(
       fontFamily: fontMono,
       fontSize: size,
       fontWeight: weight,
-      color: color,
+      color: color ?? AthirColors.textPrimary,
     );
   }
 
-  static ThemeData dark() {
-    const scheme = ColorScheme.dark(
+  static ThemeData dark() => _build(Brightness.dark);
+  static ThemeData light() => _build(Brightness.light);
+
+  static ThemeData _build(Brightness brightness) {
+    final dark = brightness == Brightness.dark;
+    final bg = dark ? const Color(0xFF0F1114) : const Color(0xFFF4F6F8);
+    final surface = dark ? const Color(0xFF16181C) : const Color(0xFFFFFFFF);
+    final surfaceElevated =
+        dark ? const Color(0xFF20242A) : const Color(0xFFEDF0F4);
+    final border = dark ? const Color(0xFF2B3038) : const Color(0xFFDCE1E7);
+    final textPrimary =
+        dark ? const Color(0xFFECEEF1) : const Color(0xFF14181F);
+    final textMuted = dark ? const Color(0xFF9AA1AB) : const Color(0xFF5D6673);
+    final onAccent = dark ? const Color(0xFF0A1514) : const Color(0xFFFFFFFF);
+    final danger = dark ? const Color(0xFFD96B6B) : const Color(0xFFC23B3B);
+
+    final scheme = ColorScheme(
+      brightness: brightness,
       primary: AthirColors.accent,
-      onPrimary: AthirColors.onAccent,
+      onPrimary: onAccent,
       secondary: AthirColors.accent,
-      onSecondary: AthirColors.onAccent,
-      surface: AthirColors.surface,
-      onSurface: AthirColors.textPrimary,
-      onSurfaceVariant: AthirColors.textMuted,
-      outline: AthirColors.border,
-      error: AthirColors.danger,
-      onError: AthirColors.textPrimary,
+      onSecondary: onAccent,
+      surface: surface,
+      onSurface: textPrimary,
+      onSurfaceVariant: textMuted,
+      outline: border,
+      error: danger,
+      onError: Colors.white,
     );
 
     return ThemeData(
       useMaterial3: true,
-      brightness: Brightness.dark,
+      brightness: brightness,
       fontFamily: fontArabic,
       colorScheme: scheme,
-      scaffoldBackgroundColor: AthirColors.bg,
-      dividerColor: AthirColors.border,
-      dividerTheme: const DividerThemeData(
-        color: AthirColors.border,
+      scaffoldBackgroundColor: bg,
+      dividerColor: border,
+      dividerTheme: DividerThemeData(
+        color: border,
         thickness: 1,
         space: 1,
       ),
-      appBarTheme: const AppBarTheme(
-        backgroundColor: AthirColors.bg,
-        foregroundColor: AthirColors.textPrimary,
+      appBarTheme: AppBarTheme(
+        backgroundColor: bg,
+        foregroundColor: textPrimary,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
         titleTextStyle: TextStyle(
           fontFamily: fontArabic,
-          color: AthirColors.textPrimary,
+          color: textPrimary,
           fontSize: 18,
           fontWeight: FontWeight.w600,
         ),
       ),
       cardTheme: CardThemeData(
-        color: AthirColors.surface,
+        color: surface,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
-          side: const BorderSide(color: AthirColors.border, width: 1),
+          side: BorderSide(color: border, width: 1),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: AthirColors.surface,
+        fillColor: surface,
         isDense: true,
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-        hintStyle: const TextStyle(
+        hintStyle: TextStyle(
           fontFamily: fontArabic,
-          color: AthirColors.textMuted,
+          color: textMuted,
           fontSize: 14,
         ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AthirColors.border, width: 1),
+          borderSide: BorderSide(color: border, width: 1),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AthirColors.border, width: 1),
+          borderSide: BorderSide(color: border, width: 1),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
@@ -116,15 +148,15 @@ class AthirTheme {
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AthirColors.danger, width: 1),
+          borderSide: BorderSide(color: danger, width: 1),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: AthirColors.accent,
-          foregroundColor: AthirColors.onAccent,
-          disabledBackgroundColor: AthirColors.surfaceElevated,
-          disabledForegroundColor: AthirColors.textMuted,
+          foregroundColor: onAccent,
+          disabledBackgroundColor: surfaceElevated,
+          disabledForegroundColor: textMuted,
           minimumSize: const Size.fromHeight(50),
           elevation: 0,
           textStyle: const TextStyle(
@@ -139,9 +171,9 @@ class AthirTheme {
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          foregroundColor: AthirColors.textPrimary,
-          backgroundColor: AthirColors.surface,
-          side: const BorderSide(color: AthirColors.border, width: 1),
+          foregroundColor: textPrimary,
+          backgroundColor: surface,
+          side: BorderSide(color: border, width: 1),
           minimumSize: const Size(0, 46),
           textStyle: const TextStyle(
             fontFamily: fontArabic,
@@ -166,39 +198,39 @@ class AthirTheme {
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.selected)
-              ? AthirColors.onAccent
-              : AthirColors.textMuted,
+              ? onAccent
+              : textMuted,
         ),
         trackColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.selected)
               ? AthirColors.accent
-              : AthirColors.surfaceElevated,
+              : surfaceElevated,
         ),
         trackOutlineColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.selected)
               ? Colors.transparent
-              : AthirColors.border,
+              : border,
         ),
       ),
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: AthirColors.surfaceElevated,
-        contentTextStyle: const TextStyle(
+        backgroundColor: surfaceElevated,
+        contentTextStyle: TextStyle(
           fontFamily: fontArabic,
-          color: AthirColors.textPrimary,
+          color: textPrimary,
           fontSize: 13,
         ),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
-          side: const BorderSide(color: AthirColors.border),
+          side: BorderSide(color: border),
         ),
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: AthirColors.surface,
+        backgroundColor: surface,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: AthirColors.border),
+          side: BorderSide(color: border),
         ),
       ),
     );

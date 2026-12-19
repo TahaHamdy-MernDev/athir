@@ -10,17 +10,17 @@ class AthirLogo extends StatelessWidget {
   const AthirLogo({
     super.key,
     this.size = 44,
-    this.color = AthirColors.accent,
+    this.color,
   });
 
   final double size;
-  final Color color;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
     return CustomPaint(
       size: Size.square(size),
-      painter: _AthirLogoPainter(color: color),
+      painter: _AthirLogoPainter(color: color ?? AthirColors.accent),
     );
   }
 }

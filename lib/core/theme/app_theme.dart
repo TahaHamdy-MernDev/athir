@@ -1,32 +1,33 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Athir (أثير) brand palette supporting both Dark Obsidian (default) and Clean Light mode.
+/// Athir (أثير) brand palette supporting Dark Obsidian (default) and Crisp Teal Light mode.
 class AthirColors {
   static bool isDark = true;
 
   static Color get bg =>
-      isDark ? const Color(0xFF0F1114) : const Color(0xFFF4F6F8);
+      isDark ? const Color(0xFF0F1114) : const Color(0xFFF3F6F6);
   static Color get surface =>
       isDark ? const Color(0xFF16181C) : const Color(0xFFFFFFFF);
   static Color get surfaceElevated =>
-      isDark ? const Color(0xFF20242A) : const Color(0xFFEDF0F4);
+      isDark ? const Color(0xFF20242A) : const Color(0xFFE8EFEF);
   static Color get border =>
-      isDark ? const Color(0xFF2B3038) : const Color(0xFFDCE1E7);
+      isDark ? const Color(0xFF2B3038) : const Color(0xFFD1DCDB);
 
-  static const accent = Color(0xFF2A9D8F);
+  static Color get accent =>
+      isDark ? const Color(0xFF2A9D8F) : const Color(0xFF1F7A70);
   static const accentSoft = Color(0x262A9D8F);
   static Color get onAccent =>
       isDark ? const Color(0xFF0A1514) : const Color(0xFFFFFFFF);
 
   static Color get textPrimary =>
-      isDark ? const Color(0xFFECEEF1) : const Color(0xFF14181F);
+      isDark ? const Color(0xFFECEEF1) : const Color(0xFF0F1B1A);
   static Color get textMuted =>
-      isDark ? const Color(0xFF9AA1AB) : const Color(0xFF5D6673);
+      isDark ? const Color(0xFF9AA1AB) : const Color(0xFF526361);
 
   static Color get success =>
-      isDark ? const Color(0xFF4CAF8A) : const Color(0xFF1D7F5D);
+      isDark ? const Color(0xFF4CAF8A) : const Color(0xFF146C4B);
   static Color get successSoft =>
-      isDark ? const Color(0x224CAF8A) : const Color(0x1E1D7F5D);
+      isDark ? const Color(0x224CAF8A) : const Color(0xFFE6F5EF);
 
   static Color get warning =>
       isDark ? const Color(0xFFD9A441) : const Color(0xFFB37A14);
@@ -63,22 +64,23 @@ class AthirTheme {
 
   static ThemeData _build(Brightness brightness) {
     final dark = brightness == Brightness.dark;
-    final bg = dark ? const Color(0xFF0F1114) : const Color(0xFFF4F6F8);
+    final bg = dark ? const Color(0xFF0F1114) : const Color(0xFFF3F6F6);
     final surface = dark ? const Color(0xFF16181C) : const Color(0xFFFFFFFF);
     final surfaceElevated =
-        dark ? const Color(0xFF20242A) : const Color(0xFFEDF0F4);
-    final border = dark ? const Color(0xFF2B3038) : const Color(0xFFDCE1E7);
+        dark ? const Color(0xFF20242A) : const Color(0xFFE8EFEF);
+    final border = dark ? const Color(0xFF2B3038) : const Color(0xFFD1DCDB);
     final textPrimary =
-        dark ? const Color(0xFFECEEF1) : const Color(0xFF14181F);
-    final textMuted = dark ? const Color(0xFF9AA1AB) : const Color(0xFF5D6673);
+        dark ? const Color(0xFFECEEF1) : const Color(0xFF0F1B1A);
+    final textMuted = dark ? const Color(0xFF9AA1AB) : const Color(0xFF526361);
+    final accent = dark ? const Color(0xFF2A9D8F) : const Color(0xFF1F7A70);
     final onAccent = dark ? const Color(0xFF0A1514) : const Color(0xFFFFFFFF);
     final danger = dark ? const Color(0xFFD96B6B) : const Color(0xFFC23B3B);
 
     final scheme = ColorScheme(
       brightness: brightness,
-      primary: AthirColors.accent,
+      primary: accent,
       onPrimary: onAccent,
-      secondary: AthirColors.accent,
+      secondary: accent,
       onSecondary: onAccent,
       surface: surface,
       onSurface: textPrimary,
@@ -144,7 +146,7 @@ class AthirTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: const BorderSide(color: AthirColors.accent, width: 1.5),
+          borderSide: BorderSide(color: accent, width: 1.5),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
@@ -153,10 +155,11 @@ class AthirTheme {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: AthirColors.accent,
+          backgroundColor: accent,
           foregroundColor: onAccent,
-          disabledBackgroundColor: surfaceElevated,
-          disabledForegroundColor: textMuted,
+          // Keep disabled/loading buttons clearly visible in both Dark & Light modes.
+          disabledBackgroundColor: accent.withValues(alpha: 0.72),
+          disabledForegroundColor: onAccent.withValues(alpha: 0.92),
           minimumSize: const Size.fromHeight(50),
           elevation: 0,
           textStyle: const TextStyle(
@@ -187,7 +190,7 @@ class AthirTheme {
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          foregroundColor: AthirColors.accent,
+          foregroundColor: accent,
           textStyle: const TextStyle(
             fontFamily: fontArabic,
             fontSize: 14,
@@ -203,7 +206,7 @@ class AthirTheme {
         ),
         trackColor: WidgetStateProperty.resolveWith(
           (states) => states.contains(WidgetState.selected)
-              ? AthirColors.accent
+              ? accent
               : surfaceElevated,
         ),
         trackOutlineColor: WidgetStateProperty.resolveWith(

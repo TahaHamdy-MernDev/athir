@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'core/l10n/app_strings.dart';
+import 'core/services/update_checker_service.dart';
 import 'core/theme/app_theme.dart';
 import 'state/router_controller.dart';
 import 'ui/screens/home_shell.dart';
 import 'ui/screens/login_screen.dart';
 import 'ui/widgets/brand_widgets.dart';
+import 'ui/widgets/update_dialog.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -21,11 +23,26 @@ class AthirApp extends StatefulWidget {
 
 class _AthirAppState extends State<AthirApp> {
   final RouterController _controller = RouterController();
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  bool _startupUpdateChecked = false;
 
   @override
   void initState() {
     super.initState();
-    _controller.init();
+    _controller.init().then((_) => _checkStartupUpdate());
+  }
+
+  Future<void> _checkStartupUpdate() async {
+    if (_startupUpdateChecked || !mounted) return;
+    _startupUpdateChecked = true;
+    final info = await UpdateCheckerService().checkLatest();
+    if (info == null || !info.hasUpdate || !mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = _navigatorKey.currentContext;
+      if (ctx != null && ctx.mounted) {
+        UpdateDialog.show(ctx, info);
+      }
+    });
   }
 
   @override
@@ -40,6 +57,7 @@ class _AthirAppState extends State<AthirApp> {
       listenable: _controller,
       builder: (context, _) {
         return MaterialApp(
+          navigatorKey: _navigatorKey,
           debugShowCheckedModeBanner: false,
           title: AthirStrings.appName,
           theme: AthirTheme.light(),

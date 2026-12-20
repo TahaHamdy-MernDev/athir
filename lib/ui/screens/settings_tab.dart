@@ -1,8 +1,8 @@
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/app_strings.dart';
 import '../../core/l10n/router_error_text.dart';
+import '../widgets/update_dialog.dart';
 import 'error_report_screen.dart';
 import '../../core/services/update_checker_service.dart';
 import '../../core/theme/app_theme.dart';
@@ -97,74 +97,7 @@ class SettingsTab extends StatelessWidget {
       return;
     }
 
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(
-          AthirStrings.tr(
-            'يتوفر تحديث جديد v${info.latestVersion}',
-            'Update available: v${info.latestVersion}',
-          ),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              AthirStrings.tr(
-                'الإصدار الحالي: v${info.currentVersion}',
-                'Current version: v${info.currentVersion}',
-              ),
-              style: TextStyle(fontSize: 12, color: AthirColors.textMuted),
-            ),
-            if (info.releaseNotes.isNotEmpty) ...[
-              const SizedBox(height: 10),
-              Text(
-                info.releaseNotes,
-                maxLines: 6,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 13, color: AthirColors.textPrimary),
-              ),
-            ],
-            const SizedBox(height: 12),
-            Directionality(
-              textDirection: TextDirection.ltr,
-              child: Text(
-                info.downloadUrl,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: AthirTheme.mono(size: 11, color: AthirColors.accent),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(AthirStrings.tr('لاحقاً', 'Later')),
-          ),
-          FilledButton(
-            onPressed: () async {
-              await Clipboard.setData(ClipboardData(text: info.downloadUrl));
-              if (!ctx.mounted) return;
-              Navigator.of(ctx).pop();
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    AthirStrings.tr(
-                      'تم نسخ رابط التحميل. افتحه في المتصفح للتحديث.',
-                      'Download link copied. Open it in your browser to update.',
-                    ),
-                  ),
-                ),
-              );
-            },
-            style: FilledButton.styleFrom(minimumSize: const Size(120, 40)),
-            child: Text(AthirStrings.tr('نسخ الرابط', 'Copy link')),
-          ),
-        ],
-      ),
-    );
+    await UpdateDialog.show(context, info);
   }
 
   Future<void> _confirmReboot(BuildContext context) async {

@@ -458,6 +458,63 @@ class RouterController extends ChangeNotifier {
     }
   }
 
+  /// Updates both 2.4 GHz and 5 GHz atomically in ONE `simplewificfg.asp` request.
+  Future<WifiSaveOutcome> updateWifiBothBandsAtomic({
+    required String ssid,
+    required bool broadcastEnabled,
+    required bool enable24,
+    required bool enable5,
+    String? wpaKey,
+  }) async {
+    final current = _snapshot;
+    if (current == null) return WifiSaveOutcome.failed;
+
+    _isBusy = true;
+    _errorMessage = null;
+    _lastError = null;
+    notifyListeners();
+
+    try {
+      final res = await _client.updateWifiBothBandsAtomic(
+        current24: current.band24,
+        current5: current.band5,
+        ssid: ssid,
+        broadcastEnabled: broadcastEnabled,
+        enable24: enable24,
+        enable5: enable5,
+        wpaKey: wpaKey,
+      );
+
+      if (res.outcome == WifiSaveOutcome.confirmed) {
+        final nextStale = Set<String>.from(current.staleSections);
+        if (res.verified24 != null && res.verified5 != null) {
+          nextStale.remove('wifi');
+          _snapshot = current.copyWith(
+            fetchedAt: DateTime.now(),
+            band24: res.verified24,
+            band5: res.verified5,
+            staleSections: nextStale,
+          );
+        } else {
+          nextStale.add('wifi');
+          _snapshot = current.copyWith(staleSections: nextStale);
+          return WifiSaveOutcome.sentUnverified;
+        }
+      } else if (res.outcome == WifiSaveOutcome.sentUnverified) {
+        final nextStale = Set<String>.from(current.staleSections)..add('wifi');
+        _snapshot = current.copyWith(staleSections: nextStale);
+      }
+
+      return res.outcome;
+    } on RouterException catch (e) {
+      _recordError(e, action: 'updateWifiBothBandsAtomic');
+      return WifiSaveOutcome.failed;
+    } finally {
+      _isBusy = false;
+      notifyListeners();
+    }
+  }
+
   Future<bool> toggleNtp(bool enabled) async {
     final current = _snapshot;
     if (current == null) return false;

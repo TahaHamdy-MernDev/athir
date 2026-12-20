@@ -29,10 +29,12 @@ class _WifiTabState extends State<WifiTab> {
   static const _digits = '23456789';
   static const _allChars = '$_upper$_lower$_digits';
 
-  WifiBandScope _scope = WifiBandScope.band24;
+  WifiBandScope _scope = WifiBandScope.all;
   bool _obscurePassword = true;
   bool _isolation = false;
   bool _hideSsid = false;
+  bool _enable24 = true;
+  bool _enable5 = true;
   int _maxDevices = 5;
   int _initialMaxDevices = 5;
 
@@ -43,20 +45,33 @@ class _WifiTabState extends State<WifiTab> {
   String? _stepStatus;
 
   void _syncFromSnapshot(RouterSnapshot snap) {
-    final effectiveScope =
-        _scope == WifiBandScope.band5 ? WifiBandScope.band5 : WifiBandScope.band24;
-    final key = '${effectiveScope.name}_${snap.fetchedAt.millisecondsSinceEpoch}';
+    final key = '${_scope.name}_${snap.fetchedAt.millisecondsSinceEpoch}';
     if (_syncedKey == key) return;
     _syncedKey = key;
 
-    final cfg = effectiveScope == WifiBandScope.band5 ? snap.band5 : snap.band24;
-    _ssidController.text = cfg.ssid;
-    _passController.text = cfg.wpaKey ?? '';
-    _initialPass = _passController.text;
-    _isolation = cfg.isolation;
-    _hideSsid = !cfg.broadcastEnabled;
-    _maxDevices = cfg.maxAssociatedDevices.clamp(1, 32);
-    _initialMaxDevices = _maxDevices;
+    _enable24 = snap.band24.enabled;
+    _enable5 = snap.band5.enabled;
+
+    if (_scope == WifiBandScope.all) {
+      final sameSsid = snap.band5.ssid == snap.band24.ssid;
+      final samePass = (snap.band5.wpaKey ?? '') == (snap.band24.wpaKey ?? '');
+      _ssidController.text = sameSsid ? snap.band5.ssid : snap.band24.ssid;
+      _passController.text = samePass ? (snap.band5.wpaKey ?? '') : '';
+      _initialPass = _passController.text;
+      _isolation = snap.band5.isolation && snap.band24.isolation;
+      _hideSsid = !snap.band5.broadcastEnabled && !snap.band24.broadcastEnabled;
+      _maxDevices = snap.band24.maxAssociatedDevices.clamp(1, 32);
+      _initialMaxDevices = _maxDevices;
+    } else {
+      final cfg = _scope == WifiBandScope.band5 ? snap.band5 : snap.band24;
+      _ssidController.text = cfg.ssid;
+      _passController.text = cfg.wpaKey ?? '';
+      _initialPass = _passController.text;
+      _isolation = cfg.isolation;
+      _hideSsid = !cfg.broadcastEnabled;
+      _maxDevices = cfg.maxAssociatedDevices.clamp(1, 32);
+      _initialMaxDevices = _maxDevices;
+    }
   }
 
   @override
@@ -166,26 +181,55 @@ class _WifiTabState extends State<WifiTab> {
       }
     }
 
-    final targetBand =
-        _scope == WifiBandScope.band5 ? WifiBand.band5 : WifiBand.band24;
-    final maxChanged = _maxDevices != _initialMaxDevices;
+    final isAll = _scope == WifiBandScope.all;
+    if (isAll && !_enable24 && !_enable5) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            AthirStrings.tr(
+              'لا يمكن إيقاف الشبكتين (2.4 و 5 جيجا) معاً حتى لا تفقد الاتصال بالراوتر.',
+              'Cannot disable both 2.4 GHz and 5 GHz radios at the same time.',
+            ),
+          ),
+        ),
+      );
+      return;
+    }
 
     setState(() => _stepStatus = AthirStrings.tr(
-      'جاري التحقق من جاهزية الراوتر وحفظ الإعدادات…',
-      'Checking router readiness and saving settings…',
+      isAll
+          ? 'جاري حفظ الشبكتين معاً في طلب واحد…'
+          : 'جاري التحقق من جاهزية الراوتر وحفظ الإعدادات…',
+      isAll
+          ? 'Saving both bands in a single request…'
+          : 'Checking router readiness and saving settings…',
     ));
 
-    final outcome = await widget.controller.updateWifiBand(
-      targetBand,
-      WifiPatch(
+    final WifiSaveOutcome outcome;
+    if (isAll) {
+      outcome = await widget.controller.updateWifiBothBandsAtomic(
         ssid: ssid,
-        wpaKey: passChanged ? pass : null,
-        isolation: _isolation,
         broadcastEnabled: !_hideSsid,
-        // Only send maxAssociatedDevices when the user explicitly changed it.
-        maxAssociatedDevices: maxChanged ? _maxDevices : null,
-      ),
-    );
+        enable24: _enable24,
+        enable5: _enable5,
+        wpaKey: passChanged ? pass : null,
+      );
+    } else {
+      final targetBand =
+          _scope == WifiBandScope.band5 ? WifiBand.band5 : WifiBand.band24;
+      final maxChanged = _maxDevices != _initialMaxDevices;
+      outcome = await widget.controller.updateWifiBand(
+        targetBand,
+        WifiPatch(
+          ssid: ssid,
+          wpaKey: passChanged ? pass : null,
+          isolation: _isolation,
+          broadcastEnabled: !_hideSsid,
+          // Only send maxAssociatedDevices when the user explicitly changed it.
+          maxAssociatedDevices: maxChanged ? _maxDevices : null,
+        ),
+      );
+    }
 
     if (!mounted) return;
     setState(() => _stepStatus = null);
@@ -196,10 +240,15 @@ class _WifiTabState extends State<WifiTab> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            AthirStrings.tr(
-              'تم حفظ إعدادات الواي فاي وتأكيدها من الراوتر.',
-              'Wi-Fi settings saved and verified.',
-            ),
+            isAll
+                ? AthirStrings.tr(
+                    'تم حفظ إعدادات الشبكتين (2.4 و 5 جيجا) معاً وتأكيدها.',
+                    'Both 2.4 GHz and 5 GHz settings saved and verified.',
+                  )
+                : AthirStrings.tr(
+                    'تم حفظ إعدادات الواي فاي وتأكيدها من الراوتر.',
+                    'Wi-Fi settings saved and verified.',
+                  ),
           ),
         ),
       );
@@ -285,7 +334,7 @@ class _WifiTabState extends State<WifiTab> {
 
                       AthirBandScopeToggle(
                         scope: _scope,
-                        showAll: false,
+                        showAll: true,
                         onChanged: (v) {
                           setState(() {
                             _scope = v;
@@ -294,6 +343,74 @@ class _WifiTabState extends State<WifiTab> {
                         },
                       ),
                       const SizedBox(height: 18),
+
+                      if (isAll) ...[
+                        AthirCard(
+                          padding: EdgeInsets.zero,
+                          child: Column(
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 8,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        AthirStrings.tr(
+                                          'تشغيل شبكة 2.4 جيجا',
+                                          'Enable 2.4 GHz Wi-Fi',
+                                        ),
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w500,
+                                          color: AthirColors.textPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                    Switch(
+                                      value: _enable24,
+                                      onChanged: (v) =>
+                                          setState(() => _enable24 = v),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const Divider(height: 1),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 8,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        AthirStrings.tr(
+                                          'تشغيل شبكة 5 جيجا',
+                                          'Enable 5 GHz Wi-Fi',
+                                        ),
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w500,
+                                          color: AthirColors.textPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                    Switch(
+                                      value: _enable5,
+                                      onChanged: (v) =>
+                                          setState(() => _enable5 = v),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
 
                       // SSID
                       Text(
@@ -462,83 +579,85 @@ class _WifiTabState extends State<WifiTab> {
                                 ],
                               ),
                             ),
-                            const Divider(height: 1),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 10,
-                              ),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      AthirStrings.tr(
-                                        'عزل الأجهزة (AP Isolation)',
-                                        'AP Isolation',
-                                      ),
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w500,
-                                        color: AthirColors.textPrimary,
-                                      ),
-                                    ),
-                                  ),
-                                  Switch(
-                                    value: _isolation,
-                                    onChanged: (v) =>
-                                        setState(() => _isolation = v),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const Divider(height: 1),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 12,
-                              ),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      AthirStrings.tr(
-                                        'أقصى عدد أجهزة',
-                                        'Max connected devices',
-                                      ),
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w500,
-                                        color: AthirColors.textPrimary,
-                                      ),
-                                    ),
-                                  ),
-                                  _StepperButton(
-                                    icon: Icons.remove_rounded,
-                                    onTap: _maxDevices > 1
-                                        ? () => setState(() => _maxDevices--)
-                                        : null,
-                                  ),
-                                  SizedBox(
-                                    width: 44,
-                                    child: Center(
+                            if (!isAll) ...[
+                              const Divider(height: 1),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 10,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
                                       child: Text(
-                                        '$_maxDevices',
-                                        style: AthirTheme.mono(
-                                          size: 15,
-                                          weight: FontWeight.w600,
+                                        AthirStrings.tr(
+                                          'عزل الأجهزة (AP Isolation)',
+                                          'AP Isolation',
+                                        ),
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w500,
+                                          color: AthirColors.textPrimary,
                                         ),
                                       ),
                                     ),
-                                  ),
-                                  _StepperButton(
-                                    icon: Icons.add_rounded,
-                                    onTap: _maxDevices < 32
-                                        ? () => setState(() => _maxDevices++)
-                                        : null,
-                                  ),
-                                ],
+                                    Switch(
+                                      value: _isolation,
+                                      onChanged: (v) =>
+                                          setState(() => _isolation = v),
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
+                              const Divider(height: 1),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 12,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        AthirStrings.tr(
+                                          'أقصى عدد أجهزة',
+                                          'Max connected devices',
+                                        ),
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w500,
+                                          color: AthirColors.textPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                    _StepperButton(
+                                      icon: Icons.remove_rounded,
+                                      onTap: _maxDevices > 1
+                                          ? () => setState(() => _maxDevices--)
+                                          : null,
+                                    ),
+                                    SizedBox(
+                                      width: 44,
+                                      child: Center(
+                                        child: Text(
+                                          '$_maxDevices',
+                                          style: AthirTheme.mono(
+                                            size: 15,
+                                            weight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    _StepperButton(
+                                      icon: Icons.add_rounded,
+                                      onTap: _maxDevices < 32
+                                          ? () => setState(() => _maxDevices++)
+                                          : null,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -603,10 +722,15 @@ class _WifiTabState extends State<WifiTab> {
                                 ),
                               )
                             : Text(
-                                AthirStrings.tr(
-                                  'حفظ التغييرات',
-                                  'Save changes',
-                                ),
+                                isAll
+                                    ? AthirStrings.tr(
+                                        'حفظ للشبكتين معاً',
+                                        'Save both bands',
+                                      )
+                                    : AthirStrings.tr(
+                                        'حفظ التغييرات',
+                                        'Save changes',
+                                      ),
                               ),
                       ),
                       const SizedBox(height: 10),

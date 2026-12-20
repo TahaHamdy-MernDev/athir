@@ -131,6 +131,104 @@ HuaweiFormRequest buildWlanSetRequest({
   );
 }
 
+/// Builds the single atomic `set.cgi` request emitted by Huawei HG8145V5
+/// `simplewificfg.asp` (`CfgMode = 'TEDATA2'`, `hiLinkRoll = '1'`).
+///
+/// Updates BOTH 2.4 GHz (`w0`) and 5 GHz (`w1`) SSID, password, hide-SSID,
+/// and optional radio enable/disable (`r1`/`r2`/`r3`) in ONE HTTP POST so
+/// the router applies both bands together before restarting Wi-Fi once.
+HuaweiFormRequest buildDualBandSimpleWifiRequest({
+  required WifiBandConfig current24,
+  required WifiBandConfig current5,
+  required String ssid24,
+  required String ssid5,
+  required bool broadcastEnabled,
+  required bool enable24,
+  required bool enable5,
+  String? wpaKey,
+}) {
+  const domain24 = 'InternetGatewayDevice.LANDevice.1.WLANConfiguration.1';
+  const domain5 = 'InternetGatewayDevice.LANDevice.1.WLANConfiguration.5';
+  final hasKeyChange = wpaKey != null && wpaKey.isNotEmpty;
+  final ssidVisible = broadcastEnabled ? '1' : '0';
+
+  final fields = <MapEntry<String, String>>[];
+  final urlParts = <String>[
+    'm=InternetGatewayDevice.X_HW_DEBUG.AMP.WifiCoverSetWlanBasic',
+  ];
+
+  void appendBand({
+    required int idx,
+    required String domain,
+    required WifiBandConfig current,
+    required String ssid,
+  }) {
+    final coverIndex = idx == 0 ? '' : '5G';
+    if (hasKeyChange) {
+      fields.add(MapEntry('psk$idx.PreSharedKey', wpaKey));
+      fields.add(MapEntry('m.Key$coverIndex', wpaKey));
+      urlParts.add('psk$idx=$domain.PreSharedKey.1');
+    }
+    fields.addAll([
+      MapEntry('w$idx.SSID', ssid),
+      MapEntry('w$idx.SSIDAdvertisementEnabled', ssidVisible),
+      MapEntry('m.SSID$coverIndex', ssid),
+      MapEntry('m.SSIDAdvertisementEnabled$coverIndex', ssidVisible),
+      MapEntry('m.SsidInst$coverIndex', idx == 0 ? '1' : '5'),
+      MapEntry('m.Enable$coverIndex', current.enabled ? '1' : '0'),
+      MapEntry('m.WMMEnable$coverIndex', current.wmmEnabled ? '1' : '0'),
+      MapEntry('m.STAIsolation$coverIndex', current.isolation ? '1' : '0'),
+      MapEntry('m.MaxAssociateNum$coverIndex', '${current.maxAssociatedDevices}'),
+    ]);
+    urlParts.add('w$idx=$domain');
+  }
+
+  // 1. 2.4 GHz (w0) then 5 GHz (w1), matching simplewificfg.asp SubmitForm()
+  appendBand(idx: 0, domain: domain24, current: current24, ssid: ssid24);
+  appendBand(idx: 1, domain: domain5, current: current5, ssid: ssid5);
+
+  // 2. Radio enable/disable (addRadioEnablePara) — only when changed.
+  final radio24Changed = enable24 != current24.enabled;
+  final radio5Changed = enable5 != current5.enabled;
+  if (radio24Changed || radio5Changed) {
+    if (radio24Changed && radio5Changed) {
+      fields.addAll([
+        const MapEntry('r3.RadioInst', '0'),
+        MapEntry('r3.FirstBandEnable', enable24 ? '1' : '0'),
+        MapEntry('r3.SecondBandEnable', enable5 ? '1' : '0'),
+      ]);
+    } else if (radio24Changed) {
+      fields.addAll([
+        const MapEntry('r3.RadioInst', '1'),
+        MapEntry('r3.FirstBandEnable', enable24 ? '1' : '0'),
+      ]);
+    } else {
+      fields.addAll([
+        const MapEntry('r3.RadioInst', '2'),
+        MapEntry('r3.FirstBandEnable', enable5 ? '1' : '0'),
+      ]);
+    }
+    urlParts.add('r3=InternetGatewayDevice.X_HW_DEBUG.AMP.SetDualWifiCoverEnable');
+
+    if (radio24Changed) {
+      fields.add(MapEntry('r1.Enable', enable24 ? '1' : '0'));
+      urlParts.add('r1=InternetGatewayDevice.LANDevice.1.WiFi.Radio.1');
+    }
+    if (radio5Changed) {
+      fields.add(MapEntry('r2.Enable', enable5 ? '1' : '0'));
+      urlParts.add('r2=InternetGatewayDevice.LANDevice.1.WiFi.Radio.2');
+    }
+  }
+
+  urlParts.add('RequestFile=html/amp/wlanbasic/simplewificfg.asp');
+
+  return HuaweiFormRequest(
+    path: '/html/amp/wlanbasic/set.cgi?${urlParts.join('&')}',
+    fields: fields,
+    refererPath: '/html/amp/wlanbasic/simplewificfg.asp',
+  );
+}
+
 /// Builds the exact `add.cgi` request for `wlanmacfilter.asp`.
 /// Verified live on HG8145V5 (`V5R022C10S445`):
 /// - `SSID1` returns HTTP 403 (`ErrCode = "0x1"`).

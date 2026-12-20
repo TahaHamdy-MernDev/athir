@@ -107,4 +107,65 @@ void main() {
     expect(keys, contains('y.WMMEnable'));
     expect(req.encodeBody('T'), contains('y.WMMEnable=0'));
   });
+
+  test('simplewificfg dual-band atomic request updates both 2.4G and 5G in one POST', () {
+    final req = buildDualBandSimpleWifiRequest(
+      current24: band24,
+      current5: band5,
+      ssid24: 'Taha Home',
+      ssid5: 'Taha Home',
+      broadcastEnabled: false,
+      enable24: true,
+      enable5: false,
+      wpaKey: 'NewPass2026',
+    );
+
+    expect(
+      req.path,
+      '/html/amp/wlanbasic/set.cgi'
+      '?m=InternetGatewayDevice.X_HW_DEBUG.AMP.WifiCoverSetWlanBasic'
+      '&psk0=InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.PreSharedKey.1'
+      '&w0=InternetGatewayDevice.LANDevice.1.WLANConfiguration.1'
+      '&psk1=InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.PreSharedKey.1'
+      '&w1=InternetGatewayDevice.LANDevice.1.WLANConfiguration.5'
+      '&r3=InternetGatewayDevice.X_HW_DEBUG.AMP.SetDualWifiCoverEnable'
+      '&r2=InternetGatewayDevice.LANDevice.1.WiFi.Radio.2'
+      '&RequestFile=html/amp/wlanbasic/simplewificfg.asp',
+    );
+    expect(req.refererPath, '/html/amp/wlanbasic/simplewificfg.asp');
+
+    final encoded = req.encodeBody('TOK_DUAL');
+    expect(encoded, contains('psk0.PreSharedKey=NewPass2026'));
+    expect(encoded, contains('m.Key=NewPass2026'));
+    expect(encoded, contains('w0.SSID=Taha%20Home'));
+    expect(encoded, contains('w0.SSIDAdvertisementEnabled=0'));
+    expect(encoded, contains('m.SsidInst=1'));
+    expect(encoded, contains('psk1.PreSharedKey=NewPass2026'));
+    expect(encoded, contains('m.Key5G=NewPass2026'));
+    expect(encoded, contains('w1.SSID=Taha%20Home'));
+    expect(encoded, contains('m.SsidInst5G=5'));
+    expect(encoded, contains('r3.RadioInst=2'));
+    expect(encoded, contains('r3.FirstBandEnable=0'));
+    expect(encoded, contains('r2.Enable=0'));
+    expect(encoded, endsWith('&x.X_HW_Token=TOK_DUAL'));
+  });
+
+  test('simplewificfg dual-band omits psk and radio params when unchanged', () {
+    final req = buildDualBandSimpleWifiRequest(
+      current24: band24,
+      current5: band5,
+      ssid24: 'UnifiedNet',
+      ssid5: 'UnifiedNet',
+      broadcastEnabled: true,
+      enable24: true,
+      enable5: true,
+    );
+
+    expect(req.path, isNot(contains('psk0=')));
+    expect(req.path, isNot(contains('psk1=')));
+    expect(req.path, isNot(contains('r3=')));
+    expect(req.path, isNot(contains('r1=')));
+    expect(req.path, isNot(contains('r2=')));
+    expect(req.encodeBody('T'), isNot(contains('PreSharedKey')));
+  });
 }

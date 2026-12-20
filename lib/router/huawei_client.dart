@@ -1029,6 +1029,129 @@ class HuaweiHg8145v5Client {
     return (outcome: WifiSaveOutcome.confirmed, verifiedConfig: null);
   }
 
+  /// Updates BOTH 2.4 GHz and 5 GHz in ONE atomic `simplewificfg.asp` `set.cgi` POST.
+  Future<
+      ({
+        WifiSaveOutcome outcome,
+        WifiBandConfig? verified24,
+        WifiBandConfig? verified5,
+      })> updateWifiBothBandsAtomic({
+    required WifiBandConfig current24,
+    required WifiBandConfig current5,
+    required String ssid,
+    required bool broadcastEnabled,
+    required bool enable24,
+    required bool enable5,
+    String? wpaKey,
+  }) async {
+    final stepResult = await _runExclusive(() async {
+      final creds = await _ensureFreshSessionUnlocked();
+
+      final busyStatus = await checkWifiReadyStatus(1);
+      if (busyStatus == 'busy') {
+        throw RouterException(
+          RouterErrorCode.routerBusy,
+          'Router is busy applying a previous Wi-Fi change. Please try again in a few seconds.',
+          endpoint: '/html/amp/common/getSsidProcFlag.asp',
+          action: 'updateWifiBothBandsAtomic',
+          band: '2.4G+5G',
+          busyCheckResult: busyStatus,
+        );
+      }
+
+      var token = await _fetchFastCsrfToken(creds);
+      final request = buildDualBandSimpleWifiRequest(
+        current24: current24,
+        current5: current5,
+        ssid24: ssid,
+        ssid5: ssid,
+        broadcastEnabled: broadcastEnabled,
+        enable24: enable24,
+        enable5: enable5,
+        wpaKey: wpaKey,
+      );
+
+      var res = await _sendOneShotWrite(
+        creds: creds,
+        path: request.path,
+        body: request.encodeBody(token),
+        refererPath: request.refererPath,
+      );
+
+      if (res != null && _isSessionExpiredResponse(res.statusCode, res.body)) {
+        await _logoutBestEffortUnlocked(creds);
+        await _loginUnlocked(creds);
+        token = await _fetchFastCsrfToken(creds, skipCache: true);
+        res = await _sendOneShotWrite(
+          creds: creds,
+          path: request.path,
+          body: request.encodeBody(token),
+          refererPath: request.refererPath,
+        );
+      } else if (res != null && res.statusCode == 403) {
+        token = await _fetchFastCsrfToken(creds, skipCache: true);
+        res = await _sendOneShotWrite(
+          creds: creds,
+          path: request.path,
+          body: request.encodeBody(token),
+          refererPath: request.refererPath,
+        );
+      }
+
+      if (res == null) {
+        return (outcome: WifiSaveOutcome.sentUnverified, creds: creds);
+      }
+
+      _ensureSetSucceeded(
+        res,
+        'Failed to save dual-band Wi-Fi settings',
+        endpoint: request.path,
+        action: 'updateWifiBothBandsAtomic',
+        band: '2.4G+5G',
+      );
+      _pageTokens.remove('/html/amp/wlanbasic/WlanBasic.asp?2G');
+      _pageTokens.remove('/html/amp/wlanbasic/WlanBasic.asp?5G');
+      _lastActiveAt = DateTime.now();
+      return (outcome: WifiSaveOutcome.confirmed, creds: creds);
+    });
+
+    if (stepResult.outcome == WifiSaveOutcome.sentUnverified) {
+      return (
+        outcome: WifiSaveOutcome.sentUnverified,
+        verified24: null,
+        verified5: null,
+      );
+    }
+
+    // Best-effort re-read of WlanBasic.asp?2G (contains both 2.4G and 5G stWlan).
+    try {
+      await Future<void>.delayed(const Duration(seconds: 1));
+      final html = await _authenticatedGet('/html/amp/wlanbasic/WlanBasic.asp?2G');
+      if (_isCompleteHtmlPage(html)) {
+        final parsed = parseWlanConfig(html);
+        return (
+          outcome: WifiSaveOutcome.confirmed,
+          verified24: parsed.band24.copyWith(enabled: enable24),
+          verified5: parsed.band5.copyWith(
+            enabled: enable5,
+            channel: current5.channel,
+            autoChannelWithoutDfs: current5.autoChannelWithoutDfs,
+          ),
+        );
+      }
+    } on RouterException catch (e) {
+      if (e.code == RouterErrorCode.lockoutGuard) rethrow;
+    } catch (_) {
+      // Router restarted radio before re-read completed.
+    }
+
+    return (
+      outcome: WifiSaveOutcome.confirmed,
+      verified24: null,
+      verified5: null,
+    );
+  }
+
   Future<void> set5gChannelWithoutDfs() async {
     await _runExclusive(() async {
       final creds = await _ensureFreshSessionUnlocked();

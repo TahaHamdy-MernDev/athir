@@ -626,3 +626,92 @@ List<String> extractMacFilterDomains(String html, String mac) {
   }
   return domains;
 }
+
+/// Parses WAN RX/TX byte & packet counters from `/html/bbsp/waninfo/waninfo.asp`.
+/// Prefers `PPPWANStatistics` (WE Egypt Fiber primary internet PPPoE WAN),
+/// falling back to the highest-traffic entry in `IPWANStatistics`.
+WanTrafficStats? parseWanTrafficStats(String html, {DateTime? now}) {
+  final calls = extractConstructorCalls(html, 'WANStats');
+  if (calls.isEmpty) return null;
+
+  WanTrafficStats? bestPpp;
+  WanTrafficStats? bestAny;
+
+  for (final args in calls) {
+    // WANStats(domain, txPackets, txBytes, txErrors, txDiscarded, rxPackets, rxBytes, rxErrors, rxDiscarded)
+    if (args.length < 7) continue;
+    final domain = args[0];
+    final txPackets = int.tryParse(args[1].trim()) ?? 0;
+    final txBytes = int.tryParse(args[2].trim()) ?? 0;
+    final rxPackets = int.tryParse(args[5].trim()) ?? 0;
+    final rxBytes = int.tryParse(args[6].trim()) ?? 0;
+
+    final stats = WanTrafficStats(
+      rxBytes: rxBytes,
+      txBytes: txBytes,
+      rxPackets: rxPackets,
+      txPackets: txPackets,
+      fetchedAt: now ?? DateTime.now(),
+    );
+
+    final total = rxBytes + txBytes;
+    if (domain.contains('WANPPPConnection')) {
+      if (bestPpp == null || total > (bestPpp.rxBytes + bestPpp.txBytes)) {
+        bestPpp = stats;
+      }
+    }
+    if (bestAny == null || total > (bestAny.rxBytes + bestAny.txBytes)) {
+      bestAny = stats;
+    }
+  }
+
+  return bestPpp ?? bestAny;
+}
+
+/// Parses per-device Wi-Fi link & signal stats from
+/// `/html/amp/wlaninfo/getassociateddeviceinfo.asp`.
+Map<String, DeviceWifiStats> parseAssociatedDeviceStats(String js) {
+  final calls = extractConstructorCalls(js, 'stAssociatedDevice');
+  final map = <String, DeviceWifiStats>{};
+
+  for (final args in calls) {
+    // stAssociatedDevice(domain, MAC, Uptime, RxRate, TxRate, RSSI, Noise, SNR, SignalQuality, WorkingMode, ...)
+    if (args.length < 10) continue;
+    final mac = args[1].trim().toUpperCase();
+    if (!mac.contains(':')) continue;
+    final uptime = int.tryParse(args[2].trim()) ?? 0;
+    final rxRate = int.tryParse(args[3].trim()) ?? 0;
+    final txRate = int.tryParse(args[4].trim()) ?? 0;
+    final rssi = int.tryParse(args[5].trim()) ?? 0;
+    final snr = int.tryParse(args[7].trim());
+    final quality = int.tryParse(args[8].trim());
+    final mode = args[9].trim();
+
+    map[mac] = DeviceWifiStats(
+      mac: mac,
+      uptimeSeconds: uptime,
+      rxRateMbps: rxRate,
+      txRateMbps: txRate,
+      rssiDbm: rssi,
+      snrDb: snr,
+      signalQuality: quality,
+      workingMode: mode,
+    );
+  }
+
+  return map;
+}
+
+/// Parses 2.4GHz `X_HW_Standard` and `TransmitPower` from `wlanadvance_com_api.asp`.
+({String? standard, int? transmitPower}) parse2gAdvanceSettings(String advHtml) {
+  final calls = extractConstructorCalls(advHtml, 'stWlanWifi');
+  for (final args in calls) {
+    // stWlanWifi(domain, Name, Enable, SSID, wlHide, X_HW_Standard, Channel, TransmitPower, ...)
+    if (args.length >= 8 && args[0].contains('WLANConfiguration.1')) {
+      final std = args[5].trim();
+      final pwr = int.tryParse(args[7].trim());
+      return (standard: std.isNotEmpty ? std : null, transmitPower: pwr);
+    }
+  }
+  return (standard: null, transmitPower: null);
+}

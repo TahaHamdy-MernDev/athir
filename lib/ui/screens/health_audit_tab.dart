@@ -7,6 +7,7 @@ import '../../state/router_controller.dart';
 import '../widgets/brand_widgets.dart';
 import 'security_audit_screen.dart';
 import 'share_qr_screen.dart';
+import 'speed_test_screen.dart';
 
 /// Screen 03 · Overview (الرئيسية) with Fiber Range Gauge Card + full reference ranges in sheet.
 class OverviewTab extends StatelessWidget {
@@ -658,6 +659,15 @@ class OverviewTab extends StatelessWidget {
 
                         const SizedBox(height: 16),
 
+                        // 3.5 Live WAN Traffic Monitor Card (zero quota usage)
+                        if (snap.wanStats != null) ...[
+                          _LiveWanTrafficCard(
+                            controller: controller,
+                            wanStats: snap.wanStats!,
+                          ),
+                          const SizedBox(height: 14),
+                        ],
+
                         // 4. Quick access cards
                         AthirCard(
                           onTap: onOpenDevicesTab,
@@ -778,6 +788,68 @@ class OverviewTab extends StatelessWidget {
                                       AthirStrings.tr(
                                         'شارك الشبكة بـ QR',
                                         'Share Wi-Fi via QR',
+                                      ),
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: AthirColors.textMuted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                color: AthirColors.textMuted,
+                              ),
+                            ],
+                          ),
+                        ),
+
+                        const SizedBox(height: 10),
+
+                        AthirCard(
+                          onTap: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const SpeedTestScreen(),
+                            ),
+                          ),
+                          padding: const EdgeInsets.all(16),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  color: AthirColors.surfaceElevated,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Icon(
+                                  Icons.speed_rounded,
+                                  color: AthirColors.accent,
+                                  size: 22,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      AthirStrings.tr(
+                                        'اختبار سرعة الإنترنت',
+                                        'Internet speed test',
+                                      ),
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w600,
+                                        color: AthirColors.textPrimary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      AthirStrings.tr(
+                                        'قياس التحميل والرفع والـ Ping',
+                                        'Measure download, upload & ping',
                                       ),
                                       style: TextStyle(
                                         fontSize: 12,
@@ -950,6 +1022,212 @@ class _MiniPillMetric extends StatelessWidget {
                 color: valueColor,
               ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LiveWanTrafficCard extends StatelessWidget {
+  const _LiveWanTrafficCard({
+    required this.controller,
+    required this.wanStats,
+  });
+
+  final RouterController controller;
+  final WanTrafficStats wanStats;
+
+  static String _formatBytes(int bytes) {
+    if (bytes >= 1024 * 1024 * 1024) {
+      return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
+    }
+    if (bytes >= 1024 * 1024) {
+      return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    }
+    if (bytes >= 1024) {
+      return '${(bytes / 1024).toStringAsFixed(0)} KB';
+    }
+    return '$bytes B';
+  }
+
+  static String _formatRate(double mbps) {
+    if (mbps <= 0.001) return '0.0';
+    if (mbps < 1.0) return mbps.toStringAsFixed(2);
+    return mbps.toStringAsFixed(1);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isLive = controller.isLiveWanMonitoring;
+    final downMbps = controller.liveWanDownMbps;
+    final upMbps = controller.liveWanUpMbps;
+
+    return AthirCard(
+      padding: const EdgeInsets.all(16),
+      borderColor: isLive ? AthirColors.accent.withValues(alpha: 0.45) : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.swap_vert_rounded,
+                size: 18,
+                color: AthirColors.accent,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      AthirStrings.tr('سحب الإنترنت على الراوتر', 'Router live traffic'),
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: AthirColors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      isLive
+                          ? AthirStrings.tr(
+                              'السحب اللحظي الآن (كل ثانيتين)',
+                              'Live throughput (every 2s)',
+                            )
+                          : AthirStrings.tr(
+                              'الإجمالي منذ اتصال الراوتر',
+                              'Total since router connected',
+                            ),
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: AthirColors.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              InkWell(
+                onTap: () {
+                  if (isLive) {
+                    controller.stopLiveWanMonitor();
+                  } else {
+                    controller.startLiveWanMonitor();
+                  }
+                },
+                borderRadius: BorderRadius.circular(999),
+                child: AthirPill(
+                  label: isLive
+                      ? AthirStrings.tr('مباشر · إيقاف', 'Live · Stop')
+                      : AthirStrings.tr('مراقبة حية', 'Live monitor'),
+                  color: isLive ? AthirColors.success : AthirColors.accent,
+                  dot: isLive,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: AthirColors.surfaceElevated,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.south_rounded, size: 14, color: AthirColors.accent),
+                          const SizedBox(width: 4),
+                          Text(
+                            AthirStrings.tr('التحميل', 'Download'),
+                            style: TextStyle(fontSize: 11, color: AthirColors.textMuted),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: Text(
+                          isLive
+                              ? '${_formatRate(downMbps)} Mbps'
+                              : _formatBytes(wanStats.rxBytes),
+                          style: AthirTheme.mono(
+                            size: 15,
+                            weight: FontWeight.w700,
+                            color: AthirColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                      if (isLive) ...[
+                        const SizedBox(height: 2),
+                        Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: Text(
+                            _formatBytes(wanStats.rxBytes),
+                            style: AthirTheme.mono(size: 11, color: AthirColors.textMuted),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: AthirColors.surfaceElevated,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.north_rounded, size: 14, color: Color(0xFF60A5FA)),
+                          const SizedBox(width: 4),
+                          Text(
+                            AthirStrings.tr('الرفع', 'Upload'),
+                            style: TextStyle(fontSize: 11, color: AthirColors.textMuted),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: Text(
+                          isLive
+                              ? '${_formatRate(upMbps)} Mbps'
+                              : _formatBytes(wanStats.txBytes),
+                          style: AthirTheme.mono(
+                            size: 15,
+                            weight: FontWeight.w700,
+                            color: AthirColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                      if (isLive) ...[
+                        const SizedBox(height: 2),
+                        Directionality(
+                          textDirection: TextDirection.ltr,
+                          child: Text(
+                            _formatBytes(wanStats.txBytes),
+                            style: AthirTheme.mono(size: 11, color: AthirColors.textMuted),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),

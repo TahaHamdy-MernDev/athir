@@ -618,6 +618,11 @@ class _DeviceDetailScreenState extends State<DeviceDetailScreen> {
                     ),
                   ),
 
+                  if (c.wifiStatsForDevice(d.mac) != null) ...[
+                    const SizedBox(height: 12),
+                    _DeviceWifiSignalCard(stats: c.wifiStatsForDevice(d.mac)!),
+                  ],
+
                   if (d.isRandomizedMac) ...[
                     const SizedBox(height: 12),
                     AthirCard(
@@ -1144,6 +1149,158 @@ class BlockedListScreen extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+class _DeviceWifiSignalCard extends StatelessWidget {
+  const _DeviceWifiSignalCard({required this.stats});
+
+  final DeviceWifiStats stats;
+
+  String _formatUptime(int seconds) {
+    if (seconds < 60) {
+      return AthirStrings.tr('$seconds ثانية', '${seconds}s');
+    }
+    final mins = seconds ~/ 60;
+    if (mins < 60) {
+      return AthirStrings.tr('$mins دقيقة', '${mins}m');
+    }
+    final hrs = mins ~/ 60;
+    final remMins = mins % 60;
+    if (hrs < 24) {
+      return AthirStrings.tr('$hrs س $remMins د', '${hrs}h ${remMins}m');
+    }
+    final days = hrs ~/ 24;
+    final remHrs = hrs % 24;
+    return AthirStrings.tr('$days يوم $remHrs س', '${days}d ${remHrs}h');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final signalColor = stats.isSignalStrong
+        ? AthirColors.success
+        : (stats.isSignalFair ? AthirColors.warning : AthirColors.danger);
+    final signalLabel = stats.isSignalStrong
+        ? AthirStrings.tr('إشارة ممتازة', 'Strong signal')
+        : (stats.isSignalFair
+            ? AthirStrings.tr('إشارة جيدة', 'Fair signal')
+            : AthirStrings.tr('إشارة ضعيفة', 'Weak signal'));
+
+    return AthirCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.network_wifi_rounded, size: 18, color: signalColor),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  AthirStrings.tr('إشارة وسرعة الربط', 'Wi-Fi link & signal'),
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: AthirColors.textPrimary,
+                  ),
+                ),
+              ),
+              AthirPill(label: signalLabel, color: signalColor, dot: true),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: AthirColors.surfaceElevated,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        AthirStrings.tr('سرعة الاستقبال (Rx)', 'Rx Link Rate'),
+                        style: TextStyle(fontSize: 11, color: AthirColors.textMuted),
+                      ),
+                      const SizedBox(height: 4),
+                      Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: Text(
+                          '${stats.rxRateMbps} Mbps',
+                          style: AthirTheme.mono(
+                            size: 15,
+                            weight: FontWeight.w700,
+                            color: AthirColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: AthirColors.surfaceElevated,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        AthirStrings.tr('سرعة الإرسال (Tx)', 'Tx Link Rate'),
+                        style: TextStyle(fontSize: 11, color: AthirColors.textMuted),
+                      ),
+                      const SizedBox(height: 4),
+                      Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: Text(
+                          '${stats.txRateMbps} Mbps',
+                          style: AthirTheme.mono(
+                            size: 15,
+                            weight: FontWeight.w700,
+                            color: AthirColors.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          _DetailRow(
+            label: AthirStrings.tr('قوة الإشارة (RSSI)', 'Signal (RSSI)'),
+            value: '\u200E${stats.rssiDbm} dBm',
+          ),
+          if (stats.snrDb != null) ...[
+            const Divider(height: 16),
+            _DetailRow(
+              label: AthirStrings.tr('نسبة الإشارة (SNR)', 'SNR'),
+              value: '\u200E${stats.snrDb} dB',
+            ),
+          ],
+          const Divider(height: 16),
+          _DetailRow(
+            label: AthirStrings.tr('مدة الاتصال', 'Connected for'),
+            value: _formatUptime(stats.uptimeSeconds),
+          ),
+          if (stats.workingMode.isNotEmpty) ...[
+            const Divider(height: 16),
+            _DetailRow(
+              label: AthirStrings.tr('نمط الواي فاي', 'Wi-Fi mode'),
+              value: stats.workingMode.toUpperCase(),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

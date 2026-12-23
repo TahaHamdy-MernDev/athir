@@ -180,5 +180,57 @@ void main() {
         'InternetGatewayDevice.X_HW_Security.WLANMacFilter.2',
       ]);
     });
+
+    test('parses live HG8145V5 waninfo.asp PPPWANStatistics counters', () {
+      const html = '''
+        var IPWANStatistics = new Array(
+          new WANStats("InternetGatewayDevice.WANDevice.1.WANConnectionDevice.4.WANIPConnection.1.Stats","169","141379","0","0","15","4478","0","0"),
+          null
+        );
+        var PPPWANStatistics = new Array(
+          new WANStats("InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.Stats","175985","89751478","0","0","312261","341641687","0","0"),
+          null
+        );
+      ''';
+      final stats = parseWanTrafficStats(html);
+      expect(stats, isNotNull);
+      expect(stats!.txPackets, 175985);
+      expect(stats.txBytes, 89751478);
+      expect(stats.rxPackets, 312261);
+      expect(stats.rxBytes, 341641687);
+    });
+
+    test('parses live HG8145V5 getassociateddeviceinfo.asp STA link & RSSI stats', () {
+      const js = r'''
+        function() {
+          return new Array(
+            new stAssociatedDevice("InternetGatewayDevice\x2eLANDevice\x2e1\x2eWLANConfiguration\x2e1\x2eAssociatedDevice\x2e1","76\x3aB7\x3a6D\x3a17\x3aD7\x3a35","3559","65","72","\x2d68","\x2d92","24","26","11bgn","4294967295","1","0","192\x2e168\x2e100\x2e32","Galaxy\x2dTab\x2dA11","1\x2a1","1","1","1","0","0"),
+            null
+          );
+        }
+      ''';
+      final map = parseAssociatedDeviceStats(js);
+      expect(map.length, 1);
+      final sta = map['76:B7:6D:17:D7:35'];
+      expect(sta, isNotNull);
+      expect(sta!.uptimeSeconds, 3559);
+      expect(sta.rxRateMbps, 65);
+      expect(sta.txRateMbps, 72);
+      expect(sta.rssiDbm, -68);
+      expect(sta.snrDb, 24);
+      expect(sta.workingMode, '11bgn');
+    });
+
+    test('parses 2.4GHz standard and transmitPower from wlanadvance_com_api.asp', () {
+      const html = r'''
+        var wlanArr = new Array(
+          new stWlanWifi("InternetGatewayDevice.LANDevice.1.WLANConfiguration.1","ath0","1","Taha","1","11b","2","60","EG","1","1"),
+          null
+        );
+      ''';
+      final res = parse2gAdvanceSettings(html);
+      expect(res.standard, '11b');
+      expect(res.transmitPower, 60);
+    });
   });
 }

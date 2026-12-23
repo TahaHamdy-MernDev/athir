@@ -748,6 +748,8 @@ class _WifiTabState extends State<WifiTab> {
                           AthirStrings.tr('شارك بـ QR', 'Share QR'),
                         ),
                       ),
+                      const SizedBox(height: 18),
+                      _BandwidthSaverCard(controller: c),
                     ],
                   ),
                 ),
@@ -756,6 +758,237 @@ class _WifiTabState extends State<WifiTab> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _BandwidthSaverCard extends StatefulWidget {
+  const _BandwidthSaverCard({required this.controller});
+
+  final RouterController controller;
+
+  @override
+  State<_BandwidthSaverCard> createState() => _BandwidthSaverCardState();
+}
+
+class _BandwidthSaverCardState extends State<_BandwidthSaverCard> {
+  late String _standard;
+  late int _power;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final b24 = widget.controller.snapshot?.band24;
+    _standard = _normalizeStandard(b24?.standard ?? '11bgn');
+    _power = b24?.transmitPower ?? 100;
+  }
+
+  String _normalizeStandard(String raw) {
+    final s = raw.toLowerCase();
+    if (s == '11b' || s == '802.11b') return '11b';
+    if (s == '11g' || s == '802.11g') return '11g';
+    if (s == '11bg' || s == '802.11b/g') return '11bg';
+    return '11bgn';
+  }
+
+  Future<void> _apply() async {
+    setState(() => _saving = true);
+    final ok = await widget.controller.apply2gBandwidthSaver(
+      standard: _standard,
+      transmitPower: _power,
+    );
+    if (!mounted) return;
+    setState(() => _saving = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? AthirStrings.tr(
+                  'تم تحديث وضع توفير الباقة لشبكة 2.4G بنجاح.',
+                  '2.4 GHz bandwidth saver updated successfully.',
+                )
+              : (widget.controller.errorMessage ??
+                  AthirStrings.tr(
+                    'تعذر تطبيق وضع التوفير.',
+                    'Failed to apply bandwidth saver.',
+                  )),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final modes = <({String id, String label, String sub})>[
+      (
+        id: '11b',
+        label: AthirStrings.tr('اقتصادي', 'Saver'),
+        sub: '802.11b (~5M)',
+      ),
+      (
+        id: '11g',
+        label: AthirStrings.tr('متوسط', 'Medium'),
+        sub: '802.11g',
+      ),
+      (
+        id: '11bgn',
+        label: AthirStrings.tr('كامل', 'Full'),
+        sub: '802.11b/g/n',
+      ),
+    ];
+    const powers = [20, 40, 60, 80, 100];
+
+    return AthirCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.eco_rounded, size: 18, color: AthirColors.accent),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  AthirStrings.tr('وضع توفير الباقة (2.4G)', 'Bandwidth saver (2.4G)'),
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: AthirColors.textPrimary,
+                  ),
+                ),
+              ),
+              AthirPill(
+                label: _standard == '11b'
+                    ? AthirStrings.tr('موفّر', 'Eco')
+                    : _standard.toUpperCase(),
+                color: _standard == '11b'
+                    ? AthirColors.success
+                    : AthirColors.textMuted,
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            AthirStrings.tr(
+              'تقليل معيار البث على 2.4G يخفض السرعة القصوى لتوفير الباقة بدون التأثير على شبكة 5G.',
+              'Lowering 2.4 GHz mode caps speed to save data quota without affecting 5 GHz.',
+            ),
+            style: TextStyle(fontSize: 12, color: AthirColors.textMuted, height: 1.4),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: modes.map((m) {
+              final selected = _standard == m.id;
+              return Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 3),
+                  child: InkWell(
+                    onTap: () => setState(() => _standard = m.id),
+                    borderRadius: BorderRadius.circular(10),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+                      decoration: BoxDecoration(
+                        color: selected
+                            ? AthirColors.accent.withValues(alpha: 0.14)
+                            : AthirColors.surfaceElevated,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: selected ? AthirColors.accent : AthirColors.border,
+                        ),
+                      ),
+                      child: Column(
+                        children: [
+                          Text(
+                            m.label,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: selected
+                                  ? AthirColors.accent
+                                  : AthirColors.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Directionality(
+                            textDirection: TextDirection.ltr,
+                            child: Text(
+                              m.sub,
+                              style: AthirTheme.mono(
+                                size: 10,
+                                color: AthirColors.textMuted,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            AthirStrings.tr('قوة إشارة البث (TX Power)', 'Transmit power (TX Power)'),
+            style: TextStyle(fontSize: 12, color: AthirColors.textMuted),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: powers.map((p) {
+              final selected = _power == p;
+              return Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 2),
+                  child: InkWell(
+                    onTap: () => setState(() => _power = p),
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: selected
+                            ? AthirColors.accent.withValues(alpha: 0.14)
+                            : AthirColors.surfaceElevated,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: selected ? AthirColors.accent : AthirColors.border,
+                        ),
+                      ),
+                      child: Text(
+                        '$p%',
+                        style: AthirTheme.mono(
+                          size: 12,
+                          weight: selected ? FontWeight.w700 : FontWeight.w500,
+                          color: selected
+                              ? AthirColors.accent
+                              : AthirColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 14),
+          OutlinedButton(
+            onPressed: (_saving || widget.controller.isBusy) ? null : _apply,
+            child: _saving
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Text(
+                    AthirStrings.tr(
+                      'تطبيق وضع توفير الباقة',
+                      'Apply bandwidth saver',
+                    ),
+                  ),
+          ),
+        ],
+      ),
     );
   }
 }

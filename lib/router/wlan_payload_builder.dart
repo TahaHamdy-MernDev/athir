@@ -250,3 +250,28 @@ HuaweiFormRequest buildMacFilterAddRequest({
     refererPath: '/html/bbsp/wlanmacfilter/wlanmacfilter.asp',
   );
 }
+
+/// Builds the exact `set.cgi` request for `WlanAdvance.asp?2G` Bandwidth Saver.
+/// Verified against live HG8145V5 `wlanadvance_api.asp` (`AddSubmitParamHighBand`).
+HuaweiFormRequest buildWlanAdvance2gSaverRequest({
+  required String standard,
+  required int transmitPower,
+}) {
+  const allowedStandards = {'11b', '11g', '11bg', '11bgn'};
+  final safeStd = allowedStandards.contains(standard) ? standard : '11bgn';
+  const allowedPowers = {20, 40, 60, 80, 100};
+  final safePower = allowedPowers.contains(transmitPower) ? transmitPower : 100;
+  // 1 = 20 MHz (required for 11b/11g/11bg), 0 = Auto 20/40 MHz (for 11bgn)
+  final ht20 = safeStd == '11bgn' ? '0' : '1';
+
+  return HuaweiFormRequest(
+    path:
+        '/html/amp/wlanadv/set.cgi?y=InternetGatewayDevice.LANDevice.1.WLANConfiguration.1&RequestFile=html/amp/wlanadv/WlanAdvance.asp',
+    fields: [
+      MapEntry('y.X_HW_HT20', ht20),
+      MapEntry('y.TransmitPower', '$safePower'),
+      MapEntry('y.X_HW_Standard', safeStd),
+    ],
+    refererPath: '/html/amp/wlanadv/WlanAdvance.asp?2G',
+  );
+}

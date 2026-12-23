@@ -639,6 +639,8 @@ class HuaweiHg8145v5Client {
     final sntpHtml = await _fastSafeGet('/html/ssmp/sntp/sntp_tedata.asp');
     final devicesHtml = await _fastSafeGet('/html/bbsp/common/GetLanUserDevInfo.asp');
     final macFilterHtml = await _fastSafeGet('/html/bbsp/wlanmacfilter/wlanmacfilter.asp');
+    final wanHtml = await _fastSafeGet('/html/bbsp/waninfo/waninfo.asp');
+    final staHtml = await _fastSafeGet('/html/amp/wlaninfo/getassociateddeviceinfo.asp');
 
     final stale = <String>{};
     if (adv5Html == null && previous != null) stale.add('adv5');
@@ -656,6 +658,9 @@ class HuaweiHg8145v5Client {
             channel: previous?.band5.channel ?? 'Auto',
             withoutDfs: previous?.band5.autoChannelWithoutDfs ?? false,
           );
+    final adv2g = adv5Html != null
+        ? parse2gAdvanceSettings(adv5Html)
+        : (standard: previous?.band24.standard, transmitPower: previous?.band24.transmitPower);
 
     return RouterSnapshot(
       fetchedAt: DateTime.now(),
@@ -665,7 +670,10 @@ class HuaweiHg8145v5Client {
       vitals: deviceHtml != null
           ? parseDeviceVitals(deviceHtml)
           : (previous?.vitals ?? parseDeviceVitals('')),
-      band24: wlan.band24,
+      band24: wlan.band24.copyWith(
+        standard: adv2g.standard ?? wlan.band24.standard,
+        transmitPower: adv2g.transmitPower ?? wlan.band24.transmitPower,
+      ),
       band5: wlan.band5.copyWith(
         channel: adv5.channel,
         autoChannelWithoutDfs: adv5.withoutDfs,
@@ -685,6 +693,12 @@ class HuaweiHg8145v5Client {
           : (previous?.macFilter ??
               const MacFilterConfig(mode: MacFilterMode.off, entries: [])),
       staleSections: stale,
+      wanStats: wanHtml != null
+          ? (parseWanTrafficStats(wanHtml) ?? previous?.wanStats)
+          : previous?.wanStats,
+      deviceWifiStats: staHtml != null
+          ? parseAssociatedDeviceStats(staHtml)
+          : (previous?.deviceWifiStats ?? const <String, DeviceWifiStats>{}),
     );
   }
 
@@ -1199,6 +1213,72 @@ class HuaweiHg8145v5Client {
           endpoint: setPath,
           action: 'set5gChannelWithoutDfs',
           band: '5G',
+        );
+      }
+      _lastActiveAt = DateTime.now();
+    });
+  }
+
+  /// Lightweight poll of `/html/bbsp/waninfo/waninfo.asp` for Live WAN Throughput.
+  /// Uses `_authenticatedGet` so an expired idle Huawei session is transparently
+  /// renewed instead of silently returning null.
+  Future<WanTrafficStats?> fetchWanTrafficStats() async {
+    try {
+      final html = await _authenticatedGet('/html/bbsp/waninfo/waninfo.asp');
+      return parseWanTrafficStats(html);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Applies 2.4 GHz Bandwidth Saver settings (`X_HW_Standard` + `TransmitPower`)
+  /// via verified `/html/amp/wlanadv/set.cgi` (`WlanAdvance.asp?2G`).
+  Future<void> set2gBandwidthSaver({
+    required String standard,
+    required int transmitPower,
+  }) async {
+    await _runExclusive(() async {
+      final creds = await _ensureFreshSessionUnlocked();
+      final req = buildWlanAdvance2gSaverRequest(
+        standard: standard,
+        transmitPower: transmitPower,
+      );
+
+      var token = await _fetchFastCsrfToken(creds);
+      var res = await _sendOneShotWrite(
+        creds: creds,
+        path: req.path,
+        body: req.encodeBody(token),
+        refererPath: req.refererPath,
+      );
+
+      if (res != null && _isSessionExpiredResponse(res.statusCode, res.body)) {
+        await _logoutBestEffortUnlocked(creds);
+        await _loginUnlocked(creds);
+        token = await _fetchFastCsrfToken(creds, skipCache: true);
+        res = await _sendOneShotWrite(
+          creds: creds,
+          path: req.path,
+          body: req.encodeBody(token),
+          refererPath: req.refererPath,
+        );
+      } else if (res != null && res.statusCode == 403) {
+        token = await _fetchFastCsrfToken(creds, skipCache: true);
+        res = await _sendOneShotWrite(
+          creds: creds,
+          path: req.path,
+          body: req.encodeBody(token),
+          refererPath: req.refererPath,
+        );
+      }
+
+      if (res != null) {
+        _ensureSetSucceeded(
+          res,
+          'Failed to update 2.4GHz bandwidth saver settings',
+          endpoint: req.path,
+          action: 'set2gBandwidthSaver',
+          band: '2.4G',
         );
       }
       _lastActiveAt = DateTime.now();

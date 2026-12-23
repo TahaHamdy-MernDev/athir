@@ -168,4 +168,29 @@ void main() {
     expect(req.path, isNot(contains('r2=')));
     expect(req.encodeBody('T'), isNot(contains('PreSharedKey')));
   });
+
+  test('WlanAdvance 2.4G bandwidth saver builds exact ordered form payload', () {
+    final eco = buildWlanAdvance2gSaverRequest(
+      standard: '11b',
+      transmitPower: 60,
+    );
+    expect(
+      eco.path,
+      '/html/amp/wlanadv/set.cgi?y=InternetGatewayDevice.LANDevice.1.WLANConfiguration.1&RequestFile=html/amp/wlanadv/WlanAdvance.asp',
+    );
+    expect(eco.refererPath, '/html/amp/wlanadv/WlanAdvance.asp?2G');
+    expect(
+      eco.encodeBody('TOK_ADV'),
+      'y.X_HW_HT20=1&y.TransmitPower=60&y.X_HW_Standard=11b&x.X_HW_Token=TOK_ADV',
+    );
+
+    final full = buildWlanAdvance2gSaverRequest(
+      standard: '11bgn',
+      transmitPower: 100,
+    );
+    expect(
+      full.encodeBody('TOK_FULL'),
+      'y.X_HW_HT20=0&y.TransmitPower=100&y.X_HW_Standard=11bgn&x.X_HW_Token=TOK_FULL',
+    );
+  });
 }

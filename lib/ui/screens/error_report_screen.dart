@@ -13,7 +13,7 @@ class ErrorReportScreen extends StatefulWidget {
     required this.error,
     this.action,
     this.firmwareVersion,
-    this.appVersion = '1.1.5',
+    this.appVersion = '1.2.0',
     this.onRetry,
   });
 

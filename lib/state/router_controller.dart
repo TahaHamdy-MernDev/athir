@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../core/l10n/app_strings.dart';
@@ -39,6 +41,11 @@ class RouterController extends ChangeNotifier {
   String? _errorMessage;
   RouterErrorCode? _errorCode;
   RouterException? _lastError;
+  Timer? _wanPollTimer;
+  bool _wanPollInFlight = false;
+  WanTrafficStats? _prevWanSample;
+  double _liveWanDownMbps = 0;
+  double _liveWanUpMbps = 0;
 
   Locale get locale => _locale;
   ThemeMode get themeMode => _themeMode;
@@ -57,6 +64,98 @@ class RouterController extends ChangeNotifier {
   RouterException? get lastError => _lastError;
   DeviceMetaStore get metaStore => _metaStore;
   int get consecutiveAuthFailures => _client.consecutiveAuthFailures;
+  double get liveWanDownMbps => _liveWanDownMbps;
+  double get liveWanUpMbps => _liveWanUpMbps;
+  bool get isLiveWanMonitoring => _wanPollTimer != null;
+
+  DeviceWifiStats? wifiStatsForDevice(String mac) =>
+      _snapshot?.deviceWifiStats[mac.toUpperCase()];
+
+  void startLiveWanMonitor() {
+    if (_wanPollTimer != null) return;
+    _prevWanSample = _snapshot?.wanStats;
+    _wanPollTimer = Timer.periodic(
+      const Duration(seconds: 2),
+      (_) => _pollWanOnce(),
+    );
+    notifyListeners();
+    // Trigger an immediate first poll so the baseline refreshes right away.
+    unawaited(_pollWanOnce());
+  }
+
+  void stopLiveWanMonitor() {
+    _wanPollTimer?.cancel();
+    _wanPollTimer = null;
+    _wanPollInFlight = false;
+    notifyListeners();
+  }
+
+  Future<void> _pollWanOnce() async {
+    if (_wanPollInFlight || _isBusy || !isConnected) return;
+    _wanPollInFlight = true;
+    try {
+      final sample = await _client.fetchWanTrafficStats();
+      if (sample == null) return;
+      final prev = _prevWanSample;
+      if (prev != null) {
+        final dtSec =
+            sample.fetchedAt.difference(prev.fetchedAt).inMilliseconds / 1000.0;
+        if (dtSec > 0.2) {
+          final dRx = sample.rxBytes - prev.rxBytes;
+          final dTx = sample.txBytes - prev.txBytes;
+          if (dRx >= 0) {
+            _liveWanDownMbps = (dRx * 8.0) / (dtSec * 1000000.0);
+          }
+          if (dTx >= 0) {
+            _liveWanUpMbps = (dTx * 8.0) / (dtSec * 1000000.0);
+          }
+        }
+      }
+      _prevWanSample = sample;
+      final cur = _snapshot;
+      if (cur != null) {
+        _snapshot = cur.copyWith(wanStats: sample);
+      }
+      notifyListeners();
+    } catch (_) {
+      // Best-effort live monitor; ignore transient poll errors.
+    } finally {
+      _wanPollInFlight = false;
+    }
+  }
+
+  Future<bool> apply2gBandwidthSaver({
+    required String standard,
+    required int transmitPower,
+  }) async {
+    final current = _snapshot;
+    if (current == null) return false;
+    _isBusy = true;
+    _errorMessage = null;
+    _lastError = null;
+    notifyListeners();
+
+    try {
+      await _client.set2gBandwidthSaver(
+        standard: standard,
+        transmitPower: transmitPower,
+      );
+      _snapshot = current.copyWith(
+        fetchedAt: DateTime.now(),
+        band24: current.band24.copyWith(
+          standard: standard,
+          transmitPower: transmitPower,
+        ),
+      );
+      return true;
+    } on RouterException catch (e) {
+      _recordError(e, action: 'apply2gBandwidthSaver');
+      return false;
+    } finally {
+      _isBusy = false;
+      notifyListeners();
+    }
+  }
 
   List<AuditCheckItem> get auditItems =>
       _snapshot == null ? const [] : buildRouterAudit(_snapshot!);
@@ -619,10 +718,20 @@ class RouterController extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    stopLiveWanMonitor();
     await _client.logout();
     _snapshot = null;
+    _prevWanSample = null;
+    _liveWanDownMbps = 0;
+    _liveWanUpMbps = 0;
     _errorMessage = null;
     _errorCode = null;
     notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _wanPollTimer?.cancel();
+    super.dispose();
   }
 }

@@ -9,7 +9,7 @@ class AthirStrings {
   static String tr(String ar, String en) => isEn ? en : ar;
 
   static String get appName => tr('أثير', 'Athir');
-  static const appVersionCredit = 'v1.1.5 · By Taha Hamdy';
+  static const appVersionCredit = 'v1.2.0 · By Taha Hamdy';
 
   // Audit check copy
   static String auditTitle(AuditFixId id) {

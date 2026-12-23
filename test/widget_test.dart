@@ -4,6 +4,7 @@ import 'package:hg8145v5_app/main.dart';
 import 'package:hg8145v5_app/router/router_models.dart';
 import 'package:hg8145v5_app/state/router_controller.dart';
 import 'package:hg8145v5_app/ui/screens/share_qr_screen.dart';
+import 'package:hg8145v5_app/ui/screens/speed_test_screen.dart';
 import 'package:hg8145v5_app/ui/widgets/brand_widgets.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -69,5 +70,21 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('شارك الواي فاي'), findsOneWidget);
+  });
+
+  testWidgets('SpeedTestScreen renders cleanly in Arabic RTL',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AthirTheme.dark(),
+        locale: const Locale('ar'),
+        supportedLocales: const [Locale('ar')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        home: const SpeedTestScreen(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('اختبار سرعة الإنترنت'), findsOneWidget);
+    expect(find.text('ابدأ اختبار السرعة'), findsOneWidget);
   });
 }

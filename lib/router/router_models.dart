@@ -83,6 +83,7 @@ class WifiBandConfig {
     this.wpaKey,
     this.channel = 'Auto',
     this.autoChannelWithoutDfs = false,
+    this.transmitPower = 100,
   });
 
   final WifiBand band;
@@ -99,6 +100,7 @@ class WifiBandConfig {
   final String? wpaKey;
   final String channel;
   final bool autoChannelWithoutDfs;
+  final int transmitPower;
 
   bool get isStrongEncryption {
     final auth = authMode.toLowerCase();
@@ -124,6 +126,7 @@ class WifiBandConfig {
     String? wpaKey,
     String? channel,
     bool? autoChannelWithoutDfs,
+    int? transmitPower,
   }) {
     return WifiBandConfig(
       band: band,
@@ -141,6 +144,7 @@ class WifiBandConfig {
       channel: channel ?? this.channel,
       autoChannelWithoutDfs:
           autoChannelWithoutDfs ?? this.autoChannelWithoutDfs,
+      transmitPower: transmitPower ?? this.transmitPower,
     );
   }
 }
@@ -248,6 +252,47 @@ class MacFilterConfig {
   }
 }
 
+class WanTrafficStats {
+  const WanTrafficStats({
+    required this.rxBytes,
+    required this.txBytes,
+    this.rxPackets = 0,
+    this.txPackets = 0,
+    required this.fetchedAt,
+  });
+
+  final int rxBytes;
+  final int txBytes;
+  final int rxPackets;
+  final int txPackets;
+  final DateTime fetchedAt;
+}
+
+class DeviceWifiStats {
+  const DeviceWifiStats({
+    required this.mac,
+    required this.uptimeSeconds,
+    required this.rxRateMbps,
+    required this.txRateMbps,
+    required this.rssiDbm,
+    this.snrDb,
+    this.signalQuality,
+    this.workingMode = '',
+  });
+
+  final String mac;
+  final int uptimeSeconds;
+  final int rxRateMbps;
+  final int txRateMbps;
+  final int rssiDbm;
+  final int? snrDb;
+  final int? signalQuality;
+  final String workingMode;
+
+  bool get isSignalStrong => rssiDbm >= -65;
+  bool get isSignalFair => rssiDbm < -65 && rssiDbm >= -75;
+}
+
 class RouterSnapshot {
   const RouterSnapshot({
     required this.fetchedAt,
@@ -259,6 +304,8 @@ class RouterSnapshot {
     required this.devices,
     required this.macFilter,
     this.staleSections = const <String>{},
+    this.wanStats,
+    this.deviceWifiStats = const <String, DeviceWifiStats>{},
   });
 
   final DateTime fetchedAt;
@@ -270,6 +317,8 @@ class RouterSnapshot {
   final List<ConnectedDevice> devices;
   final MacFilterConfig macFilter;
   final Set<String> staleSections;
+  final WanTrafficStats? wanStats;
+  final Map<String, DeviceWifiStats> deviceWifiStats;
 
   bool isSectionStale(String section) => staleSections.contains(section);
 
@@ -283,6 +332,8 @@ class RouterSnapshot {
     List<ConnectedDevice>? devices,
     MacFilterConfig? macFilter,
     Set<String>? staleSections,
+    WanTrafficStats? wanStats,
+    Map<String, DeviceWifiStats>? deviceWifiStats,
   }) {
     return RouterSnapshot(
       fetchedAt: fetchedAt ?? this.fetchedAt,
@@ -294,6 +345,8 @@ class RouterSnapshot {
       devices: devices ?? this.devices,
       macFilter: macFilter ?? this.macFilter,
       staleSections: staleSections ?? this.staleSections,
+      wanStats: wanStats ?? this.wanStats,
+      deviceWifiStats: deviceWifiStats ?? this.deviceWifiStats,
     );
   }
 }

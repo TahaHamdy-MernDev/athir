@@ -105,12 +105,14 @@ class WifiBandConfig {
   bool get isStrongEncryption {
     final auth = authMode.toLowerCase();
     final enc = encryptMode.toLowerCase();
-    final isWpa2Only = auth == '11i' ||
+    final isStrongAuth = auth == '11i' ||
         auth == 'wpa2-psk' ||
         auth == 'wpa2presharedkey' ||
-        auth == 'wpa2';
+        auth == 'wpa2' ||
+        auth.contains('wpa3') ||
+        auth.contains('sae');
     final isAesOnly = enc == 'aes' || enc == 'aesencryption';
-    return isWpa2Only && isAesOnly;
+    return isStrongAuth && isAesOnly;
   }
 
   WifiBandConfig copyWith({

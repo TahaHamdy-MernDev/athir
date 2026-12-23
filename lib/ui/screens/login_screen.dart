@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
+import '../../router/router_driver.dart';
 import '../../router/router_errors.dart';
 import '../../router/router_models.dart';
 import '../../state/router_controller.dart';
@@ -441,14 +442,42 @@ class _LoginScreenState extends State<LoginScreen> {
                     const SizedBox(height: 20),
 
                     Center(
-                      child: Text(
-                        AthirStrings.tr(
-                          'يدعم راوتر Huawei HG8145V5',
-                          'Supports Huawei HG8145V5 router',
-                        ),
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: AthirColors.textMuted,
+                      child: InkWell(
+                        onTap: () => _showSupportedRoutersSheet(context),
+                        borderRadius: BorderRadius.circular(999),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.router_outlined,
+                                size: 15,
+                                color: AthirColors.accent,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                AthirStrings.tr(
+                                  'الراوترات المدعومة (${kSupportedRouterProfiles.length})',
+                                  'Supported routers (${kSupportedRouterProfiles.length})',
+                                ),
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: AthirColors.textMuted,
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Icon(
+                                Icons.expand_more_rounded,
+                                size: 16,
+                                color: AthirColors.textMuted,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -456,6 +485,116 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showSupportedRoutersSheet(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AthirColors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        side: BorderSide(color: AthirColors.border),
+      ),
+      builder: (_) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AthirColors.border,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                AthirStrings.tr('الراوترات المدعومة', 'Supported routers'),
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: AthirColors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                AthirStrings.tr(
+                  'يكتشف أثير موديل الراوتر تلقائياً عند تسجيل الدخول.',
+                  'Athir auto-detects your router model on login.',
+                ),
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: AthirColors.textMuted,
+                ),
+              ),
+              const SizedBox(height: 16),
+              ...kSupportedRouterProfiles.map((p) {
+                final badgeColor =
+                    p.isStable ? AthirColors.success : AthirColors.warning;
+                final badgeLabel = p.isStable
+                    ? AthirStrings.tr('مستقر', 'Stable')
+                    : AthirStrings.tr('تجريبي', 'Beta');
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: AthirCard(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    color: AthirColors.surfaceElevated,
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.router_rounded,
+                          size: 20,
+                          color: badgeColor,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                p.displayName,
+                                style: AthirTheme.mono(
+                                  size: 13.5,
+                                  weight: FontWeight.w600,
+                                  color: AthirColors.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                AthirStrings.tr(p.summaryAr, p.summaryEn),
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: AthirColors.textMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        AthirPill(
+                          label: badgeLabel,
+                          color: badgeColor,
+                          dot: true,
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }),
+            ],
           ),
         ),
       ),

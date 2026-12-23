@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'router_driver.dart';
 import 'router_errors.dart';
 import 'router_models.dart';
 import 'router_parsers.dart';
@@ -10,13 +11,17 @@ import 'wlan_payload_builder.dart';
 
 enum WriteOutcome { confirmed, droppedPendingVerify }
 
-class HuaweiHg8145v5Client {
+class HuaweiHg8145v5Client implements RouterDriver {
   HuaweiHg8145v5Client();
+
+  @override
+  String get driverId => 'huawei_ont_asp';
 
   RouterCredentials? _credentials;
   String? _cookieHeader;
   DateTime? _lastActiveAt;
   int _consecutiveAuthFailures = 0;
+  String _sntpPagePath = '/html/ssmp/sntp/sntp_tedata.asp';
 
   // Persistent HttpClient scoped to one router host (avoids 8+ TLS handshakes per refresh).
   HttpClient? _sharedClient;
@@ -28,7 +33,9 @@ class HuaweiHg8145v5Client {
   // Strict single-session queue (Huawei allows only 1 active admin session).
   Future<void> _queue = Future<void>.value();
 
+  @override
   bool get isLoggedIn => _cookieHeader != null && _credentials != null;
+  @override
   int get consecutiveAuthFailures => _consecutiveAuthFailures;
 
   void resetAuthFailures() {
@@ -509,6 +516,7 @@ class HuaweiHg8145v5Client {
   }
 
   /// Authenticates against Huawei HG8145V5 with lockout safety.
+  @override
   Future<void> login(
     RouterCredentials creds, {
     bool forceOverrideLockoutGuard = false,
@@ -521,6 +529,7 @@ class HuaweiHg8145v5Client {
     );
   }
 
+  @override
   Future<void> logout() async {
     final creds = _credentials;
     final cookie = _cookieHeader;
@@ -625,6 +634,7 @@ class HuaweiHg8145v5Client {
     });
   }
 
+  @override
   Future<RouterSnapshot> fetchSnapshot({RouterSnapshot? previous}) async {
     // 1. Verify active session with primary WLAN config GET.
     final wlanHtml = await _authenticatedGet('/html/amp/wlanbasic/WlanBasic.asp?2G');
@@ -636,7 +646,16 @@ class HuaweiHg8145v5Client {
     final opticHtml = await _fastSafeGet('/html/amp/opticinfo/opticinfo.asp');
     final deviceHtml = await _fastSafeGet('/html/ssmp/deviceinfo/deviceinfo.asp');
     final firewallHtml = await _fastSafeGet('/html/bbsp/firewalllevel/firewalllevel.asp');
-    final sntpHtml = await _fastSafeGet('/html/ssmp/sntp/sntp_tedata.asp');
+    var sntpHtml = await _fastSafeGet('/html/ssmp/sntp/sntp_tedata.asp');
+    if (sntpHtml != null) {
+      _sntpPagePath = '/html/ssmp/sntp/sntp_tedata.asp';
+    } else {
+      // Fallback for non-WE EchoLife ONTs (EG8145V5, HG8145X6, HG8245W5)
+      sntpHtml = await _fastSafeGet('/html/ssmp/sntp/sntp.asp');
+      if (sntpHtml != null) {
+        _sntpPagePath = '/html/ssmp/sntp/sntp.asp';
+      }
+    }
     final devicesHtml = await _fastSafeGet('/html/bbsp/common/GetLanUserDevInfo.asp');
     final macFilterHtml = await _fastSafeGet('/html/bbsp/wlanmacfilter/wlanmacfilter.asp');
     final wanHtml = await _fastSafeGet('/html/bbsp/waninfo/waninfo.asp');
@@ -755,17 +774,28 @@ class HuaweiHg8145v5Client {
   }
 
   /// Fetches ONLY connected devices (`GetLanUserDevInfo.asp`, ~8 KB — ~40x faster than full snapshot).
+  @override
   Future<List<ConnectedDevice>> fetchDevicesOnly() async {
     final html = await _authenticatedGet('/html/bbsp/common/GetLanUserDevInfo.asp');
     return parseDeviceList(html);
   }
 
   /// Fetches ONLY router vitals, firewall, and NTP (~114 KB instead of ~560 KB).
+  @override
   Future<({DeviceVitals vitals, SystemSecurityState security, bool securityStale})>
       fetchSettingsOnly({SystemSecurityState? previousSecurity}) async {
     final deviceHtml = await _authenticatedGet('/html/ssmp/deviceinfo/deviceinfo.asp');
     final firewallHtml = await _fastSafeGet('/html/bbsp/firewalllevel/firewalllevel.asp');
-    final sntpHtml = await _fastSafeGet('/html/ssmp/sntp/sntp_tedata.asp');
+    var sntpHtml = await _fastSafeGet('/html/ssmp/sntp/sntp_tedata.asp');
+    if (sntpHtml != null) {
+      _sntpPagePath = '/html/ssmp/sntp/sntp_tedata.asp';
+    } else {
+      // Fallback for non-WE EchoLife ONTs (EG8145V5, HG8145X6, HG8245W5)
+      sntpHtml = await _fastSafeGet('/html/ssmp/sntp/sntp.asp');
+      if (sntpHtml != null) {
+        _sntpPagePath = '/html/ssmp/sntp/sntp.asp';
+      }
+    }
     final securityStale = (firewallHtml == null || sntpHtml == null);
     return (
       vitals: parseDeviceVitals(deviceHtml),
@@ -911,6 +941,7 @@ class HuaweiHg8145v5Client {
   /// - [WifiSaveOutcome.confirmed]: acknowledged by router (and re-read if possible)
   /// - [WifiSaveOutcome.sentUnverified]: request was sent, but connection dropped before verification
   /// - [WifiSaveOutcome.failed]: router explicitly rejected or was busy (throws [RouterException])
+  @override
   Future<({WifiSaveOutcome outcome, WifiBandConfig? verifiedConfig})> updateWifi({
     required WifiBand band,
     required WifiPatch patch,
@@ -1044,6 +1075,7 @@ class HuaweiHg8145v5Client {
   }
 
   /// Updates BOTH 2.4 GHz and 5 GHz in ONE atomic `simplewificfg.asp` `set.cgi` POST.
+  @override
   Future<
       ({
         WifiSaveOutcome outcome,
@@ -1166,6 +1198,7 @@ class HuaweiHg8145v5Client {
     );
   }
 
+  @override
   Future<void> set5gChannelWithoutDfs() async {
     await _runExclusive(() async {
       final creds = await _ensureFreshSessionUnlocked();
@@ -1222,6 +1255,7 @@ class HuaweiHg8145v5Client {
   /// Lightweight poll of `/html/bbsp/waninfo/waninfo.asp` for Live WAN Throughput.
   /// Uses `_authenticatedGet` so an expired idle Huawei session is transparently
   /// renewed instead of silently returning null.
+  @override
   Future<WanTrafficStats?> fetchWanTrafficStats() async {
     try {
       final html = await _authenticatedGet('/html/bbsp/waninfo/waninfo.asp');
@@ -1233,6 +1267,7 @@ class HuaweiHg8145v5Client {
 
   /// Applies 2.4 GHz Bandwidth Saver settings (`X_HW_Standard` + `TransmitPower`)
   /// via verified `/html/amp/wlanadv/set.cgi` (`WlanAdvance.asp?2G`).
+  @override
   Future<void> set2gBandwidthSaver({
     required String standard,
     required int transmitPower,
@@ -1285,12 +1320,14 @@ class HuaweiHg8145v5Client {
     });
   }
 
+  @override
   Future<void> setNtpEnabled({required bool enabled}) async {
     await _runExclusive(() async {
       final creds = await _ensureFreshSessionUnlocked();
-      const pagePath = '/html/ssmp/sntp/sntp_tedata.asp';
-      const setPath =
-          '/html/ssmp/sntp/set.cgi?x=InternetGatewayDevice.Time&RequestFile=html/ssmp/sntp/sntp_tedata.asp';
+      final pagePath = _sntpPagePath;
+      final reqFile = pagePath.startsWith('/') ? pagePath.substring(1) : pagePath;
+      final setPath =
+          '/html/ssmp/sntp/set.cgi?x=InternetGatewayDevice.Time&RequestFile=$reqFile';
       final fields = <String, String>{
         'x.Enable': enabled ? '1' : '0',
         if (enabled) ...{
@@ -1335,6 +1372,7 @@ class HuaweiHg8145v5Client {
 
   Future<void> enableNtpCairo() => setNtpEnabled(enabled: true);
 
+  @override
   Future<void> setFirewallEnabled({required bool enabled}) async {
     await _runExclusive(() async {
       final creds = await _ensureFreshSessionUnlocked();
@@ -1377,6 +1415,7 @@ class HuaweiHg8145v5Client {
     });
   }
 
+  @override
   Future<void> rebootRouter() async {
     await _runExclusive(() async {
       final creds = await _ensureFreshSessionUnlocked();
@@ -1422,6 +1461,7 @@ class HuaweiHg8145v5Client {
 
   Future<void> setFirewallMedium() => setFirewallEnabled(enabled: true);
 
+  @override
   Future<void> applyAuditFix(AuditFixId fixId, RouterSnapshot current) async {
     switch (fixId) {
       case AuditFixId.wifiEncryption:
@@ -1450,6 +1490,7 @@ class HuaweiHg8145v5Client {
     }
   }
 
+  @override
   Future<void> setMacFilterEntry(String mac, {required bool block}) async {
     await _runExclusive(() async {
       final creds = await _ensureFreshSessionUnlocked();

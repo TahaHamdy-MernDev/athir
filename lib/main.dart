@@ -1,6 +1,9 @@
+import 'dart:ui';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'core/l10n/app_strings.dart';
+import 'core/services/error_report_service.dart';
 import 'core/services/update_checker_service.dart';
 import 'core/theme/app_theme.dart';
 import 'state/router_controller.dart';
@@ -11,6 +14,22 @@ import 'ui/widgets/update_dialog.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+    ErrorReportService.reportUnhandledCrash(
+      details.exception,
+      details.stack,
+      appVersion: UpdateCheckerService.currentVersion,
+    );
+  };
+  PlatformDispatcher.instance.onError = (error, stack) {
+    ErrorReportService.reportUnhandledCrash(
+      error,
+      stack,
+      appVersion: UpdateCheckerService.currentVersion,
+    );
+    return false;
+  };
   runApp(const AthirApp());
 }
 

@@ -248,12 +248,37 @@ class SettingsTab extends StatelessWidget {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        Text(
-                                          model,
-                                          style: AthirTheme.mono(
-                                            size: 14,
-                                            weight: FontWeight.w600,
-                                          ),
+                                        Row(
+                                          children: [
+                                            Flexible(
+                                              child: Text(
+                                                model,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: AthirTheme.mono(
+                                                  size: 14,
+                                                  weight: FontWeight.w600,
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            AthirPill(
+                                              label: controller
+                                                      .routerProfile.isStable
+                                                  ? AthirStrings.tr(
+                                                      'مستقر',
+                                                      'Stable',
+                                                    )
+                                                  : AthirStrings.tr(
+                                                      'تجريبي',
+                                                      'Beta',
+                                                    ),
+                                              color: controller
+                                                      .routerProfile.isStable
+                                                  ? AthirColors.success
+                                                  : AthirColors.warning,
+                                              dot: true,
+                                            ),
+                                          ],
                                         ),
                                         const SizedBox(height: 3),
                                         Text(

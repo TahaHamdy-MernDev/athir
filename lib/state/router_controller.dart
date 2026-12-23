@@ -9,21 +9,23 @@ import '../core/storage/credentials_store.dart';
 import '../core/storage/device_meta_store.dart';
 import '../router/huawei_client.dart';
 import '../router/router_audit.dart';
+import '../router/router_driver.dart';
 import '../router/router_errors.dart';
 import '../router/router_models.dart';
 
 class RouterController extends ChangeNotifier {
   RouterController({
+    RouterDriver? driver,
     HuaweiHg8145v5Client? client,
     CredentialsStore? store,
     DeviceMetaStore? metaStore,
     DeviceNetworkService? networkService,
-  })  : _client = client ?? HuaweiHg8145v5Client(),
+  })  : _client = driver ?? client ?? HuaweiHg8145v5Client(),
         _store = store ?? CredentialsStore(),
         _metaStore = metaStore ?? DeviceMetaStore(),
         _networkService = networkService ?? DeviceNetworkService();
 
-  final HuaweiHg8145v5Client _client;
+  final RouterDriver _client;
   final CredentialsStore _store;
   final DeviceMetaStore _metaStore;
   final DeviceNetworkService _networkService;
@@ -64,6 +66,8 @@ class RouterController extends ChangeNotifier {
   RouterException? get lastError => _lastError;
   DeviceMetaStore get metaStore => _metaStore;
   int get consecutiveAuthFailures => _client.consecutiveAuthFailures;
+  RouterProfile get routerProfile =>
+      resolveRouterProfile(_snapshot?.vitals.model);
   double get liveWanDownMbps => _liveWanDownMbps;
   double get liveWanUpMbps => _liveWanUpMbps;
   bool get isLiveWanMonitoring => _wanPollTimer != null;

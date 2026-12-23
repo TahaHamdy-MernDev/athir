@@ -13,7 +13,7 @@ class ErrorReportScreen extends StatefulWidget {
     required this.error,
     this.action,
     this.firmwareVersion,
-    this.appVersion = '1.2.0',
+    this.appVersion = '1.2.1',
     this.onRetry,
   });
 
@@ -49,6 +49,8 @@ class ErrorReportScreen extends StatefulWidget {
 class _ErrorReportScreenState extends State<ErrorReportScreen> {
   bool _showDetails = false;
   bool _sending = false;
+  bool _sendingGitHub = false;
+  int? _submittedIssueNumber;
   late final String _reportText;
 
   @override
@@ -59,6 +61,41 @@ class _ErrorReportScreenState extends State<ErrorReportScreen> {
       action: widget.action,
       firmwareVersion: widget.firmwareVersion,
       appVersion: widget.appVersion,
+    );
+  }
+
+  Future<void> _sendToGitHub() async {
+    if (_sendingGitHub || _submittedIssueNumber != null) return;
+    setState(() => _sendingGitHub = true);
+    final res = await ErrorReportService.submitToGitHubWorker(
+      title:
+          '[App v${widget.appVersion}] ${widget.action ?? widget.error.action ?? widget.error.code.name}',
+      body: _reportText,
+      kind: 'beta-router',
+    );
+    if (!mounted) return;
+    setState(() {
+      _sendingGitHub = false;
+      if (res.ok) _submittedIssueNumber = res.issueNumber ?? 0;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          res.ok
+              ? AthirStrings.tr(
+                  res.issueNumber != null
+                      ? 'تم إرسال التقرير تلقائياً للمطور (#${res.issueNumber}). شكراً لك!'
+                      : 'تم إرسال التقرير تلقائياً للمطور. شكراً لك!',
+                  res.issueNumber != null
+                      ? 'Report sent automatically (#${res.issueNumber}). Thank you!'
+                      : 'Report sent automatically. Thank you!',
+                )
+              : AthirStrings.tr(
+                  'تعذر الإرسال التلقائي، يمكنك الإرسال عبر واتساب أو نسخ التفاصيل.',
+                  'Auto-submit failed. You can send via WhatsApp or copy details.',
+                ),
+        ),
+      ),
     );
   }
 
@@ -141,6 +178,43 @@ class _ErrorReportScreenState extends State<ErrorReportScreen> {
               ),
             ),
             const SizedBox(height: 24),
+            FilledButton.icon(
+              onPressed: (_sendingGitHub || _submittedIssueNumber != null)
+                  ? null
+                  : _sendToGitHub,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(50),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              icon: _sendingGitHub
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : Icon(
+                      _submittedIssueNumber != null
+                          ? Icons.check_circle_rounded
+                          : Icons.cloud_upload_outlined,
+                    ),
+              label: Text(
+                _submittedIssueNumber != null
+                    ? AthirStrings.tr(
+                        'تم الإرسال للمطور (#$_submittedIssueNumber)',
+                        'Sent to developer (#$_submittedIssueNumber)',
+                      )
+                    : AthirStrings.tr(
+                        'إرسال التقرير تلقائياً للمطور',
+                        'Send report automatically',
+                      ),
+              ),
+            ),
+            const SizedBox(height: 10),
             FilledButton.icon(
               onPressed: _sending ? null : _sendWhatsApp,
               style: FilledButton.styleFrom(
